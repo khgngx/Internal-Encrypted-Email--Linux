@@ -1,6 +1,5 @@
 <a id="readme-top"></a>
 
-[![Contributors][contributors-shield]][contributors-url]
 [![Forks][forks-shield]][forks-url]
 [![Stargazers][stars-shield]][stars-url]
 [![Issues][issues-shield]][issues-url]
@@ -43,6 +42,7 @@
     <li><a href="#contributing">Contributing</a></li>
     <li><a href="#license">License</a></li>
     <li><a href="#contact">Contact</a></li>
+    <li><a href="#collaborators">Collaborators</a></li>
     <li><a href="#acknowledgments">Acknowledgments</a></li>
   </ol>
 </details>
@@ -156,11 +156,6 @@ Contributions are welcome!
 4. Push to the Branch (`git push origin feature/AmazingFeature`)
 5. Open a Pull Request
 
-### Top contributors:
-
-<a href="https://github.com/khgngx/Internal-Encrypted-Email--Linux/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=khgngx/Internal-Encrypted-Email--Linux" alt="contrib.rocks image" />
-</a>
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -178,6 +173,13 @@ Project Link: [https://github.com/khgngx/Internal-Encrypted-Email--Linux](https:
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
+## Collaborators
+
+* **Anti (Antigravity)** – AI Coding Assistant
+* **Claude** – AI Coding Assistant
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
 ## Acknowledgments
 
 * [Apache Maven](https://maven.apache.org/)
@@ -185,8 +187,6 @@ Project Link: [https://github.com/khgngx/Internal-Encrypted-Email--Linux](https:
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-[contributors-shield]: https://img.shields.io/github/contributors/khgngx/Internal-Encrypted-Email--Linux.svg?style=for-the-badge
-[contributors-url]: https://github.com/khgngx/Internal-Encrypted-Email--Linux/graphs/contributors
 [forks-shield]: https://img.shields.io/github/forks/khgngx/Internal-Encrypted-Email--Linux.svg?style=for-the-badge
 [forks-url]: https://github.com/khgngx/Internal-Encrypted-Email--Linux/network/members
 [stars-shield]: https://img.shields.io/github/stars/khgngx/Internal-Encrypted-Email--Linux.svg?style=for-the-badge

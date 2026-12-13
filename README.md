@@ -1,238 +1,203 @@
-# 🔐 Secure Mail Client  
-*Hybrid Encrypted & Signed Email Client – GUI & CLI*
+<a id="readme-top"></a>
 
-Secure Mail Client là ứng dụng email bảo mật hỗ trợ **mã hóa end-to-end**, **chữ ký số**, và **multi-mode (GUI/CLI)**.  
-Project được phát triển phục vụ các môn học: *Lập trình mạng*, *Lập trình hệ thống*, *Linux & PM nguồn mở*.
+[![Contributors][contributors-shield]][contributors-url]
+[![Forks][forks-shield]][forks-url]
+[![Stargazers][stars-shield]][stars-url]
+[![Issues][issues-shield]][issues-url]
 
----
+<br />
+<div align="center">
+  <h3 align="center">Secure Mail Client</h3>
 
-## 📑 Mục lục
-- [✨ Tính năng chính](#-tính-năng-chính)
-- [🏗️ Kiến trúc hệ thống](#️-kiến-trúc-hệ-thống)
-- [🚀 Quick Start](#-quick-start)
-- [📋 Chế độ chạy](#-chế-độ-chạy)
-- [⚙️ Cấu hình hệ thống](#️-cấu-hình-hệ-thống)
-- [🔧 Build & Run](#-build--run)
-- [🖥️ Sử dụng GUI](#️-sử-dụng-gui)
-- [💻 Sử dụng CLI (Linux/Ubuntu)](#-sử-dụng-cli-linuxubuntu)
-- [📂 Cấu trúc source](#-cấu-trúc-source)
-- [🗺️ Roadmap](#️-roadmap)
-- [👨‍💻 Development Mode](#-development-mode)
+  <p align="center">
+    A hybrid encrypted & digitally signed email client supporting both Java Swing GUI and Linux CLI modes, backed by PostgreSQL and Postfix/Dovecot.
+    <br />
+    <a href="https://github.com/khgngx/Internal-Encrypted-Email--Linux"><strong>Explore the docs »</strong></a>
+    <br />
+    <br />
+    <a href="https://github.com/khgngx/Internal-Encrypted-Email--Linux/issues/new?labels=bug">Report Bug</a>
+    &middot;
+    <a href="https://github.com/khgngx/Internal-Encrypted-Email--Linux/issues/new?labels=enhancement">Request Feature</a>
+  </p>
+</div>
 
----
+<details>
+  <summary>Table of Contents</summary>
+  <ol>
+    <li>
+      <a href="#about-the-project">About The Project</a>
+      <ul>
+        <li><a href="#built-with">Built With</a></li>
+        <li><a href="#architecture">Architecture</a></li>
+      </ul>
+    </li>
+    <li>
+      <a href="#getting-started">Getting Started</a>
+      <ul>
+        <li><a href="#prerequisites">Prerequisites</a></li>
+        <li><a href="#installation">Installation</a></li>
+      </ul>
+    </li>
+    <li><a href="#usage">Usage</a></li>
+    <li><a href="#roadmap">Roadmap</a></li>
+    <li><a href="#contributing">Contributing</a></li>
+    <li><a href="#license">License</a></li>
+    <li><a href="#contact">Contact</a></li>
+    <li><a href="#acknowledgments">Acknowledgments</a></li>
+  </ol>
+</details>
 
-## ✨ Tính năng chính
-- **End-to-End Encryption**: RSA + AES (Hybrid Encryption)  
-- **Digital Signature**: RSA Signing & Verification  
-- **Dual Interface**: GUI (Swing) và CLI (Linux Terminal)  
-- **PostgreSQL Storage**: Accounts, emails, keys  
-- **Multi-mode**: Demo, GUI Remote, CLI Local  
-- **Multi-user** trên cùng hệ thống Linux  
+## About The Project
 
----
+**Secure Mail Client** is a Java email application built for Network Programming, System Programming, and Linux & Open Source courses. It provides end-to-end encryption, digital signatures, and flexible deployment across Demo, GUI Remote, and Linux CLI Local modes.
 
-## 🏗️ Kiến trúc hệ thống
-```
+### Key Features
+
+* **End-to-End Encryption:** RSA + AES hybrid encryption.
+* **Digital Signatures:** RSA signing and verification.
+* **Dual Interface:** Desktop GUI (Java Swing) and Linux Terminal CLI.
+* **PostgreSQL Storage:** Persists accounts, email history, and keys.
+* **Multi-mode & Multi-user:** Supports `DEMO`, `GUI_REMOTE`, and `CLI_LOCAL` (Postfix + Dovecot) across Linux system users.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+### Built With
+
+* [![Java][Java-shield]][Java-url]
+* [![Maven][Maven-shield]][Maven-url]
+* [![PostgreSQL][Postgres-shield]][Postgres-url]
+* [![Linux][Linux-shield]][Linux-url]
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+### Architecture
+
+```txt
 ┌───────────────────┬────────────────────┐
 │     GUI (Swing)   │     CLI (Ubuntu)   │
 ├───────────────────┴────────────────────┤
 │             Core Services              │
 │   Auth │ Mail │ Crypto │ Key │ History │
-├─────────────────────────────────────────┤
-│         Infrastructure Layer            │
+├────────────────────────────────────────┤
+│         Infrastructure Layer           │
 │   PostgreSQL │ SMTP/IMAP │ FileStore   │
-└─────────────────────────────────────────┘
+└────────────────────────────────────────┘
 ```
 
----
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-## 🚀 Quick Start
-### 1. Tự động setup
-```bash
-chmod +x setup.sh
-./setup.sh
-```
+## Getting Started
 
-### 2. Chạy bản demo
-```bash
-mvn clean package
-java -jar target/secure-mail-gui.jar
-```
+### Prerequisites
 
----
+* Java JDK & Apache Maven
+* PostgreSQL
+* Postfix + Dovecot (`sudo apt install postfix dovecot-imapd`) for `CLI_LOCAL` mode on Ubuntu/Linux
 
-## 📋 Chế độ chạy
+### Installation
 
-### **1. DEMO Mode (Mặc định)**
-- Không cần cấu hình  
-- Có sẵn mock mail server & test data  
+1. Clone the repository
+   ```sh
+   git clone https://github.com/khgngx/Internal-Encrypted-Email--Linux.git
+   cd Internal-Encrypted-Email--Linux
+   ```
+2. Run setup or build with Maven
+   ```sh
+   chmod +x setup.sh && ./setup.sh
+   mvn clean package
+   ```
+   This produces `target/secure-mail-gui.jar` and `target/secure-mail-cli.jar`.
 
-### **2. GUI_REMOTE Mode**
-- Dùng Swing UI  
-- Kết nối mail server qua mạng  
-- Phù hợp demo client–server thực tế  
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-### **3. CLI_LOCAL Mode**
-- Chạy local giữa các user Ubuntu  
-- Tương thích Postfix + Dovecot  
+## Usage
 
----
+### Run Modes
 
-## ⚙️ Cấu hình hệ thống
+* **DEMO Mode (default):** Uses built-in mock mail server and test data.
+  ```sh
+  java -jar target/secure-mail-gui.jar
+  ```
+* **GUI_REMOTE Mode:** Swing UI connected to a remote SMTP/IMAP server.
+  ```sh
+  java -Dapp.mode=GUI_REMOTE -jar target/secure-mail-gui.jar
+  ```
+* **CLI_LOCAL Mode:** Local mail exchange between Ubuntu users via Postfix + Dovecot.
+  ```sh
+  java -jar target/secure-mail-cli.jar
+  ```
 
-### **1. Mail Server**
+### Configuration Reference
 
-#### GUI_REMOTE
-```properties
-mail.smtp.host.remote=your-server-ip
-mail.smtp.port.remote=587
-mail.imap.host.remote=your-server-ip
-mail.imap.port.remote=993
-mail.domain.remote=yourdomain.com
-```
+* **Mail Server (`GUI_REMOTE` / `CLI_LOCAL`):** Configure `mail.smtp.host.*`, `mail.smtp.port.*`, `mail.imap.host.*`, `mail.imap.port.*`, and `mail.domain.remote`.
+* **PostgreSQL:** `db.url=jdbc:postgresql://localhost:5432/securemail`, `db.user=securemail`, `db.password=secret`.
 
-#### CLI_LOCAL
-```properties
-mail.smtp.host.local=localhost
-mail.smtp.port.local=25
-mail.imap.host.local=localhost
-mail.imap.port.local=143
-```
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
----
+## Roadmap
 
-### **2. Cấu hình PostgreSQL**
-```properties
-db.url=jdbc:postgresql://localhost:5432/securemail
-db.user=securemail
-db.password=secret
-```
+- [x] Phase 1: Multi-mode architecture & CLI base
+- [ ] Phase 2: PostgreSQL integration
+- [ ] Phase 3: Encryption & Signing pipeline
+- [ ] Phase 4: Service refactoring
+- [ ] Phase 5: Production deployment
 
----
+See the [open issues](https://github.com/khgngx/Internal-Encrypted-Email--Linux/issues) for a full list of proposed features and known issues.
 
-## 🔧 Build & Run
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-### Build project
-```bash
-mvn clean package
-```
+## Contributing
 
-Sinh ra:
-- `secure-mail-gui.jar`  
-- `secure-mail-cli.jar`
+Contributions are welcome!
 
----
+1. Fork the Project
+2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
+3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`)
+4. Push to the Branch (`git push origin feature/AmazingFeature`)
+5. Open a Pull Request
 
-### Chạy GUI
-```bash
-# Run trực tiếp
-mvn exec:java -Dexec.mainClass="app.MainApp"
+### Top contributors:
 
-# Run jar
-java -jar target/secure-mail-gui.jar
+<a href="https://github.com/khgngx/Internal-Encrypted-Email--Linux/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=khgngx/Internal-Encrypted-Email--Linux" alt="contrib.rocks image" />
+</a>
 
-# GUI Remote mode
-java -Dapp.mode=GUI_REMOTE -jar target/secure-mail-gui.jar
-```
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
----
+## License
 
-### Chạy CLI
-```bash
-mvn exec:java -Dexec.mainClass="ui.cli.CliMain"
+No explicit license file is currently included in this repository. Contact the author for usage permissions.
 
-# Hoặc jar (auto CLI_LOCAL)
-java -jar target/secure-mail-cli.jar
-```
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
----
+## Contact
 
-## 🖥️ Sử dụng GUI
+Nguyen Van Khang - [@khgngx](https://github.com/khgngx)
 
-1. Mở ứng dụng  
-2. Đăng nhập email/password  
-3. Chức năng hỗ trợ:  
-   - Inbox / Sent / Drafts  
-   - Compose mail (Encrypt / Sign optional)  
-   - Key Manager  
+Project Link: [https://github.com/khgngx/Internal-Encrypted-Email--Linux](https://github.com/khgngx/Internal-Encrypted-Email--Linux)
 
----
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-## 💻 Sử dụng CLI (Linux/Ubuntu)
+## Acknowledgments
 
-### 1. Tạo user
-```bash
-sudo adduser user1
-sudo adduser user2
-```
+* [Apache Maven](https://maven.apache.org/)
+* [Best-README-Template](https://github.com/othneildrew/Best-README-Template)
 
-### 2. Cài đặt mail server
-```bash
-sudo apt install postfix dovecot-imapd
-```
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-### 3. Chạy ứng dụng
-```bash
-su - user1
-java -jar secure-mail-cli.jar
-```
-
-Gửi mail đến user2 → chuyển sang user2 và xem Inbox.
-
----
-
-## 📂 Cấu trúc source
-```
-src/main/java/
-├── app/                # GUI entry point
-├── ui/
-│   ├── swing/          # GUI components
-│   └── cli/            # Console interface
-├── core/
-│   ├── service/        # Business logic
-│   └── ServiceRegistry # DI container
-├── infra/
-│   ├── mail/           # SMTP/IMAP implementations
-│   ├── db/             # PostgreSQL repos
-│   └── crypto/         # Crypto services
-├── config/             # Configuration
-├── crypto/             # Shared crypto utilities
-├── mail/               # Mail helpers
-└── util/               # Utility functions
-```
-
----
-
-## 🗺️ Roadmap
-- ✔️ Phase 1: Multi-mode + CLI base  
-- ⏳ Phase 2: PostgreSQL integration  
-- ⏳ Phase 3: Encryption & Signing pipeline  
-- ⏳ Phase 4: Service refactoring  
-- ⏳ Phase 5: Production deployment  
-
----
-
-## 👨‍💻 Development Mode
-
-### GUI Dev
-```bash
-mvn exec:java -Dexec.mainClass="app.MainApp" -Dapp.mode=DEMO
-```
-
-### CLI Dev
-```bash
-mvn exec:java -Dexec.mainClass="ui.cli.CliMain"
-```
-
-### Test modes
-```bash
-# GUI Remote
-java -Dapp.mode=GUI_REMOTE \
-     -Dmail.smtp.host.remote=192.168.1.100 \
-     -jar target/secure-mail-gui.jar
-
-# CLI Local
-java -jar target/secure-mail-cli.jar
-```
-
----
+[contributors-shield]: https://img.shields.io/github/contributors/khgngx/Internal-Encrypted-Email--Linux.svg?style=for-the-badge
+[contributors-url]: https://github.com/khgngx/Internal-Encrypted-Email--Linux/graphs/contributors
+[forks-shield]: https://img.shields.io/github/forks/khgngx/Internal-Encrypted-Email--Linux.svg?style=for-the-badge
+[forks-url]: https://github.com/khgngx/Internal-Encrypted-Email--Linux/network/members
+[stars-shield]: https://img.shields.io/github/stars/khgngx/Internal-Encrypted-Email--Linux.svg?style=for-the-badge
+[stars-url]: https://github.com/khgngx/Internal-Encrypted-Email--Linux/stargazers
+[issues-shield]: https://img.shields.io/github/issues/khgngx/Internal-Encrypted-Email--Linux.svg?style=for-the-badge
+[issues-url]: https://github.com/khgngx/Internal-Encrypted-Email--Linux/issues
+[Java-shield]: https://img.shields.io/badge/Java-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white
+[Java-url]: https://openjdk.org/
+[Maven-shield]: https://img.shields.io/badge/Apache_Maven-C71A36?style=for-the-badge&logo=apachemaven&logoColor=white
+[Maven-url]: https://maven.apache.org/
+[Postgres-shield]: https://img.shields.io/badge/PostgreSQL-316192?style=for-the-badge&logo=postgresql&logoColor=white
+[Postgres-url]: https://www.postgresql.org/
+[Linux-shield]: https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black
+[Linux-url]: https://www.linux.org/

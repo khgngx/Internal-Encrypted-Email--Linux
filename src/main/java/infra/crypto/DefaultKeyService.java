@@ -97,7 +97,14 @@ public class DefaultKeyService implements KeyService {
     
     @Override
     public void importPublicKey(String email, String publicKeyString) throws Exception {
-        byte[] keyBytes = Base64.getDecoder().decode(publicKeyString);
+        if (publicKeyString == null || publicKeyString.trim().isEmpty()) {
+            throw new IllegalArgumentException("Public key string cannot be empty");
+        }
+        java.nio.file.Path keysDir = java.nio.file.Paths.get(KEYS_DIR);
+        if (!java.nio.file.Files.exists(keysDir)) {
+            java.nio.file.Files.createDirectories(keysDir);
+        }
+        byte[] keyBytes = Base64.getDecoder().decode(publicKeyString.trim());
         java.security.spec.X509EncodedKeySpec spec = new java.security.spec.X509EncodedKeySpec(keyBytes);
         java.security.KeyFactory keyFactory = java.security.KeyFactory.getInstance("RSA");
         PublicKey publicKey = keyFactory.generatePublic(spec);
@@ -110,12 +117,26 @@ public class DefaultKeyService implements KeyService {
     }
     
     private String getPrivateKeyFileName(String email) {
-        String sanitizedEmail = email.replace("@", "_").replace(".", "_");
-        return KEYS_DIR + "/" + sanitizedEmail + "_private.key";
+        return resolveKeyPath(email, "_private.key");
     }
     
     private String getPublicKeyFileName(String email) {
-        String sanitizedEmail = email.replace("@", "_").replace(".", "_");
-        return KEYS_DIR + "/" + sanitizedEmail + "_public.key";
+        return resolveKeyPath(email, "_public.key");
+    }
+
+    private String resolveKeyPath(String email, String suffix) {
+        if (email == null || email.trim().isEmpty()) {
+            throw new IllegalArgumentException("Email cannot be null or empty");
+        }
+        String sanitizedEmail = email.trim()
+                .replace("@", "_")
+                .replace(".", "_")
+                .replaceAll("[^a-zA-Z0-9_-]", "_");
+        java.nio.file.Path baseDir = java.nio.file.Paths.get(KEYS_DIR).toAbsolutePath().normalize();
+        java.nio.file.Path target = baseDir.resolve(sanitizedEmail + suffix).normalize();
+        if (!target.startsWith(baseDir)) {
+            throw new SecurityException("Invalid key file path for email: " + email);
+        }
+        return KEYS_DIR + "/" + sanitizedEmail + suffix;
     }
 }

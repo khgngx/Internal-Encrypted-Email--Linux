@@ -63,19 +63,19 @@ echo Please enter your PostgreSQL superuser (postgres) password when prompted
 echo.
 
 echo Creating database securemail...
-"C:\Program Files\PostgreSQL\17\bin\psql.exe" -U postgres -h localhost -c "CREATE DATABASE securemail;"
+"%PSQL%" -U postgres -h localhost -c "CREATE DATABASE securemail;"
 if %ERRORLEVEL% NEQ 0 (
     echo WARNING: Database creation failed (may already exist)
 )
 
 echo Creating user securemail...
-"C:\Program Files\PostgreSQL\17\bin\psql.exe" -U postgres -h localhost -c "CREATE USER securemail WITH PASSWORD 'secret';"
+"%PSQL%" -U postgres -h localhost -c "CREATE USER securemail WITH PASSWORD 'secret';"
 if %ERRORLEVEL% NEQ 0 (
     echo WARNING: User creation failed (may already exist)
 )
 
 echo Granting privileges...
-"C:\Program Files\PostgreSQL\17\bin\psql.exe" -U postgres -h localhost -c "GRANT ALL PRIVILEGES ON DATABASE securemail TO securemail;"
+"%PSQL%" -U postgres -h localhost -c "GRANT ALL PRIVILEGES ON DATABASE securemail TO securemail;"
 if %ERRORLEVEL% NEQ 0 (
     echo ERROR: Failed to grant privileges
     pause
@@ -83,7 +83,7 @@ if %ERRORLEVEL% NEQ 0 (
 )
 
 echo Granting schema privileges...
-"C:\Program Files\PostgreSQL\17\bin\psql.exe" -U postgres -h localhost -d securemail -c "GRANT ALL ON SCHEMA public TO securemail;"
+"%PSQL%" -U postgres -h localhost -d securemail -c "GRANT ALL ON SCHEMA public TO securemail;"
 if %ERRORLEVEL% NEQ 0 (
     echo WARNING: Schema privileges may need manual setup
 )
@@ -92,11 +92,11 @@ echo ✓ Database and user created successfully
 echo.
 
 echo Step 3: Creating tables and schema...
-"C:\Program Files\PostgreSQL\17\bin\psql.exe" -U securemail -h localhost -d securemail -f "src\main\resources\db\schema.sql"
+"%PSQL%" -U securemail -h localhost -d securemail -f "src\main\resources\db\schema.sql"
 if %ERRORLEVEL% NEQ 0 (
     echo ERROR: Failed to create schema
     echo Trying with postgres user...
-    "C:\Program Files\PostgreSQL\17\bin\psql.exe" -U postgres -h localhost -d securemail -f "src\main\resources\db\schema.sql"
+    "%PSQL%" -U postgres -h localhost -d securemail -f "src\main\resources\db\schema.sql"
     if %ERRORLEVEL% NEQ 0 (
         echo ERROR: Schema creation failed completely
         pause
@@ -107,7 +107,7 @@ echo ✓ Database schema created successfully
 echo.
 
 echo Step 4: Testing connection...
-"C:\Program Files\PostgreSQL\17\bin\psql.exe" -U securemail -h localhost -d securemail -c "SELECT COUNT(*) FROM accounts;"
+"%PSQL%" -U securemail -h localhost -d securemail -c "SELECT COUNT(*) FROM accounts;"
 if %ERRORLEVEL% NEQ 0 (
     echo ERROR: Connection test failed
     pause

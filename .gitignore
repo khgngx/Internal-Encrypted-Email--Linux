@@ -40,3 +40,4 @@ build/
 # Project runtime data and IDE outputs
 /data/
 /out/
+*.class

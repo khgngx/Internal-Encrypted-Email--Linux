@@ -1,56 +1,27 @@
 @echo off
+setlocal
 set SCRIPT_DIR=%~dp0
 cd /d "%SCRIPT_DIR%.."
 echo === Compiling Secure Mail Client ===
 
+if not exist "target\classes" mkdir "target\classes"
+
 REM Copy resources
 xcopy /E /I /Y "src\main\resources" "target\classes" >nul 2>&1
 
-REM Compile in correct order
-echo Compiling core models...
-javac -cp "lib\*" -d target\classes src\main\java\core\model\*.java
+REM Collect all Java sources to avoid circular package compilation order issues
+set SOURCES_FILE=%TEMP%\securemail_sources_%RANDOM%.txt
+dir /s /b "src\main\java\*.java" > "%SOURCES_FILE%"
 
-echo Compiling core interfaces...
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\core\service\*.java src\main\java\core\repository\*.java
+echo Compiling Java sources...
+javac -encoding UTF-8 -cp "lib\*" -d target\classes @"%SOURCES_FILE%"
+set COMPILE_RC=%ERRORLEVEL%
+del /q "%SOURCES_FILE%" >nul 2>&1
 
-echo Compiling config...
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\config\*.java
-
-echo Compiling crypto utilities...
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\crypto\*.java
-
-echo Compiling core registry...
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\core\ServiceRegistry.java
-
-echo Compiling infrastructure...
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\infra\db\*.java
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\infra\auth\*.java
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\infra\crypto\*.java
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\infra\mail\*.java
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\infra\service\*.java
-
-echo Compiling mail components...
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\mail\*.java
-
-echo Compiling utilities...
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\util\*.java
-
-echo Compiling UI theme...
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\ui\theme\*.java
-
-echo Compiling UI components...
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\ui\modern\components\*.java
-
-echo Compiling UI modern...
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\ui\modern\*.java
-
-echo Compiling CLI...
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\ui\cli\*.java
-
-echo Compiling legacy UI...
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\ui\*.java
-
-echo Compiling main application...
-javac -cp "lib\*;target\classes" -d target\classes src\main\java\app\*.java
+if %COMPILE_RC% NEQ 0 (
+    echo === Compilation FAILED with exit code %COMPILE_RC% ===
+    exit /b %COMPILE_RC%
+)
 
 echo === Compilation Complete ===
+endlocal

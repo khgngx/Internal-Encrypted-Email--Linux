@@ -21,9 +21,10 @@ if ! command_exists java; then
     exit 1
 fi
 
-JAVA_VERSION=$(java -version 2>&1 | head -n 1 | cut -d'"' -f2 | cut -d'.' -f1)
-if [ "$JAVA_VERSION" -lt 17 ]; then
-    echo "Error: Java 17 or higher is required. Current version: $JAVA_VERSION"
+JAVA_RAW_VERSION=$(java -version 2>&1 | head -n 1 | cut -d'"' -f2)
+JAVA_VERSION=$(echo "$JAVA_RAW_VERSION" | awk -F. '{ if ($1 == "1") print $2; else print $1 }')
+if ! [[ "$JAVA_VERSION" =~ ^[0-9]+$ ]] || [ "$JAVA_VERSION" -lt 17 ]; then
+    echo "Error: Java 17 or higher is required. Current version: ${JAVA_RAW_VERSION:-unknown}"
     exit 1
 fi
 
@@ -60,11 +61,18 @@ setup_postgresql() {
     
     echo "✓ PostgreSQL detected"
     
-    # Create database and user
+    # Create database and user idempotently
     echo "Creating database and user..."
-    sudo -u postgres psql << EOF
-CREATE DATABASE securemail;
-CREATE USER securemail WITH PASSWORD 'secret';
+    sudo -u postgres psql << 'EOF'
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'securemail') THEN
+        CREATE ROLE securemail LOGIN PASSWORD 'secret';
+    END IF;
+END
+$$;
+SELECT 'CREATE DATABASE securemail OWNER securemail'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'securemail')\gexec
 GRANT ALL PRIVILEGES ON DATABASE securemail TO securemail;
 \connect securemail
 GRANT USAGE, CREATE ON SCHEMA public TO securemail;
@@ -119,7 +127,7 @@ echo "2) GUI mode (requires remote mail server)"
 echo "3) CLI mode (requires PostgreSQL + local mail server)"
 echo "4) Full setup (PostgreSQL + mail server)"
 
-read -p "Enter choice (1-4): " choice
+read -r -p "Enter choice (1-4): " choice
 
 case $choice in
     1)

@@ -14,8 +14,8 @@ import config.AppConfig;
  */
 public class DbConnectionManager {
     private static final Logger logger = Logger.getLogger(DbConnectionManager.class.getName());
-    private static HikariDataSource dataSource;
-    private static boolean initialized = false;
+    private static volatile HikariDataSource dataSource;
+    private static volatile boolean initialized = false;
     
     private DbConnectionManager() {
         // Private constructor to prevent instantiation
@@ -49,19 +49,22 @@ public class DbConnectionManager {
             hikariConfig.setConnectionTestQuery("SELECT 1");
             hikariConfig.setValidationTimeout(5000);
             
-            dataSource = new HikariDataSource(hikariConfig);
-            initialized = true;
-            
-            logger.info("Database connection pool initialized successfully");
-            
-            // Test connection
-            try (Connection testConn = getConnection()) {
+            HikariDataSource newDataSource = new HikariDataSource(hikariConfig);
+            try (Connection testConn = newDataSource.getConnection()) {
                 if (testConn.isValid(5)) {
                     logger.info("Database connection test successful");
                 }
+            } catch (Exception testEx) {
+                newDataSource.close();
+                throw testEx;
             }
             
+            dataSource = newDataSource;
+            initialized = true;
+            logger.info("Database connection pool initialized successfully");
+            
         } catch (Exception e) {
+            initialized = false;
             logger.severe("Failed to initialize database connection pool: " + e.getMessage());
             throw new RuntimeException("Database initialization failed", e);
         }
@@ -77,11 +80,12 @@ public class DbConnectionManager {
             initialize();
         }
         
-        if (dataSource == null) {
+        HikariDataSource ds = dataSource;
+        if (ds == null || ds.isClosed()) {
             throw new SQLException("Database connection pool not initialized");
         }
         
-        return dataSource.getConnection();
+        return ds.getConnection();
     }
     
     /**
@@ -105,6 +109,7 @@ public class DbConnectionManager {
             dataSource.close();
             logger.info("Database connection pool closed");
         }
+        dataSource = null;
         initialized = false;
     }
     
@@ -113,16 +118,17 @@ public class DbConnectionManager {
      * @return formatted string with pool stats
      */
     public static String getPoolStats() {
-        if (dataSource == null) {
+        HikariDataSource ds = dataSource;
+        if (ds == null || ds.isClosed() || ds.getHikariPoolMXBean() == null) {
             return "Connection pool not initialized";
         }
         
         return String.format(
             "Pool Stats - Active: %d, Idle: %d, Total: %d, Waiting: %d",
-            dataSource.getHikariPoolMXBean().getActiveConnections(),
-            dataSource.getHikariPoolMXBean().getIdleConnections(),
-            dataSource.getHikariPoolMXBean().getTotalConnections(),
-            dataSource.getHikariPoolMXBean().getThreadsAwaitingConnection()
+            ds.getHikariPoolMXBean().getActiveConnections(),
+            ds.getHikariPoolMXBean().getIdleConnections(),
+            ds.getHikariPoolMXBean().getTotalConnections(),
+            ds.getHikariPoolMXBean().getThreadsAwaitingConnection()
         );
     }
 }

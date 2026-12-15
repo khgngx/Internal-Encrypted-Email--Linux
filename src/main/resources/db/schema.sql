@@ -103,7 +103,8 @@ BEGIN
 END;
 $$ language 'plpgsql';
 
--- Create trigger for ui_settings
+-- Create trigger for ui_settings (idempotent)
+DROP TRIGGER IF EXISTS update_ui_settings_updated_at ON ui_settings;
 CREATE TRIGGER update_ui_settings_updated_at 
     BEFORE UPDATE ON ui_settings 
     FOR EACH ROW 

@@ -71,7 +71,10 @@ public class PgAccountRepository implements AccountRepository {
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
                     account.setId(rs.getLong("id"));
-                    account.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
+                    Timestamp createdAt = rs.getTimestamp("created_at");
+                    if (createdAt != null) {
+                        account.setCreatedAt(createdAt.toLocalDateTime());
+                    }
                 }
             }
             
@@ -85,26 +88,41 @@ public class PgAccountRepository implements AccountRepository {
     }
     
     private Account update(Account account) {
-        String sql = """
-            UPDATE accounts 
-            SET email = ?, password_hash = ?, smtp_host = ?, smtp_port = ?, 
-                imap_host = ?, imap_port = ?, active = ?, last_login_at = ?
-            WHERE id = ?
-            """;
+        boolean hasPlainPasswordColumn = checkPlainPasswordColumn();
+        String sql;
+        if (hasPlainPasswordColumn) {
+            sql = """
+                UPDATE accounts
+                SET email = ?, password_hash = ?, plain_password = ?, smtp_host = ?, smtp_port = ?,
+                    imap_host = ?, imap_port = ?, active = ?, last_login_at = ?
+                WHERE id = ?
+                """;
+        } else {
+            sql = """
+                UPDATE accounts
+                SET email = ?, password_hash = ?, smtp_host = ?, smtp_port = ?,
+                    imap_host = ?, imap_port = ?, active = ?, last_login_at = ?
+                WHERE id = ?
+                """;
+        }
         
         try (Connection conn = DbConnectionManager.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
-            stmt.setString(1, account.getEmail());
-            stmt.setString(2, account.getPasswordHash());
-            stmt.setString(3, account.getSmtpHost());
-            stmt.setInt(4, account.getSmtpPort());
-            stmt.setString(5, account.getImapHost());
-            stmt.setInt(6, account.getImapPort());
-            stmt.setBoolean(7, account.isActive());
-            stmt.setTimestamp(8, account.getLastLoginAt() != null ? 
+            int idx = 1;
+            stmt.setString(idx++, account.getEmail());
+            stmt.setString(idx++, account.getPasswordHash());
+            if (hasPlainPasswordColumn) {
+                stmt.setString(idx++, account.getPlainPassword());
+            }
+            stmt.setString(idx++, account.getSmtpHost());
+            stmt.setInt(idx++, account.getSmtpPort());
+            stmt.setString(idx++, account.getImapHost());
+            stmt.setInt(idx++, account.getImapPort());
+            stmt.setBoolean(idx++, account.isActive());
+            stmt.setTimestamp(idx++, account.getLastLoginAt() != null ? 
                 Timestamp.valueOf(account.getLastLoginAt()) : null);
-            stmt.setLong(9, account.getId());
+            stmt.setLong(idx, account.getId());
             
             int updated = stmt.executeUpdate();
             if (updated == 0) {
@@ -282,9 +300,11 @@ public class PgAccountRepository implements AccountRepository {
     
     private boolean checkPlainPasswordColumn() {
         String sql = """
-            SELECT column_name 
-            FROM information_schema.columns 
-            WHERE table_name = 'accounts' AND column_name = 'plain_password'
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_schema = current_schema()
+              AND table_name = 'accounts'
+              AND column_name = 'plain_password'
             """;
         
         try (Connection conn = DbConnectionManager.getConnection();

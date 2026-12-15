@@ -46,6 +46,8 @@ public class DatabaseFixer {
         } catch (Exception e) {
             System.err.println("ERROR: " + e.getMessage());
             e.printStackTrace();
+        } finally {
+            DbConnectionManager.shutdown();
         }
     }
     
@@ -97,9 +99,9 @@ public class DatabaseFixer {
     
     private void verifySchema() throws SQLException {
         String sql = """
-            SELECT column_name, data_type 
-            FROM information_schema.columns 
-            WHERE table_name = 'accounts' 
+            SELECT column_name, data_type
+            FROM information_schema.columns
+            WHERE table_schema = current_schema() AND table_name = 'accounts'
             ORDER BY ordinal_position
             """;
         

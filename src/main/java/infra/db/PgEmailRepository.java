@@ -58,7 +58,10 @@ public class PgEmailRepository implements EmailRepository {
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
                     email.setId(rs.getLong("id"));
-                    email.setCreatedAt(rs.getTimestamp("created_at").toLocalDateTime());
+                    Timestamp createdAt = rs.getTimestamp("created_at");
+                    if (createdAt != null) {
+                        email.setCreatedAt(createdAt.toLocalDateTime());
+                    }
                 }
             }
             
@@ -73,7 +76,7 @@ public class PgEmailRepository implements EmailRepository {
     
     private Email update(Email email) {
         String sql = """
-            UPDATE emails 
+            UPDATE emails
             SET folder = ?, from_addr = ?, to_addr = ?, subject = ?, body = ?, raw_message = ?,
                 is_encrypted = ?, is_signed = ?, signature_ok = ?, is_read = ?, is_important = ?,
                 server_message_id = ?

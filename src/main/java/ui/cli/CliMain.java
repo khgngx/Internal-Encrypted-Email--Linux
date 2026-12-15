@@ -52,18 +52,22 @@ public class CliMain {
     }
     
     public void run() {
-        System.out.println("=== Secure Mail Client CLI ===");
-        System.out.println("Mode: " + config.getAppMode());
-        System.out.println("SMTP: " + config.getSmtpHost() + ":" + config.getSmtpPort());
-        System.out.println("IMAP: " + config.getImapHost() + ":" + config.getImapPort());
-        System.out.println();
-        
-        if (!login()) {
-            System.out.println("Login failed. Exiting...");
-            return;
+        try {
+            System.out.println("=== Secure Mail Client CLI ===");
+            System.out.println("Mode: " + config.getAppMode());
+            System.out.println("SMTP: " + config.getSmtpHost() + ":" + config.getSmtpPort());
+            System.out.println("IMAP: " + config.getImapHost() + ":" + config.getImapPort());
+            System.out.println();
+            
+            if (!login()) {
+                System.out.println("Login failed. Exiting...");
+                return;
+            }
+            
+            showMainMenu();
+        } finally {
+            serviceRegistry.shutdown();
         }
-        
-        showMainMenu();
     }
     
     private boolean login() {
@@ -155,10 +159,14 @@ public class CliMain {
             System.out.println("Found " + messages.size() + " message(s):");
             for (int i = 0; i < messages.size(); i++) {
                 Message msg = messages.get(i);
+                String fromAddr = (msg.getFrom() != null && msg.getFrom().length > 0 && msg.getFrom()[0] != null)
+                        ? msg.getFrom()[0].toString()
+                        : "Unknown";
+                String subj = msg.getSubject() != null ? msg.getSubject() : "(No Subject)";
                 System.out.printf("%d. From: %s | Subject: %s | Date: %s%n", 
                     i + 1, 
-                    msg.getFrom()[0].toString(),
-                    msg.getSubject(),
+                    fromAddr,
+                    subj,
                     msg.getSentDate());
             }
             
@@ -166,7 +174,7 @@ public class CliMain {
             String choice = scanner.nextLine();
             
             try {
-                int msgNum = Integer.parseInt(choice);
+                int msgNum = Integer.parseInt(choice.trim());
                 if (msgNum > 0 && msgNum <= messages.size()) {
                     showMessage(messages.get(msgNum - 1));
                 }
@@ -182,32 +190,45 @@ public class CliMain {
     
     private void showMessage(Message message) {
         try {
+            String fromAddr = (message.getFrom() != null && message.getFrom().length > 0 && message.getFrom()[0] != null)
+                    ? message.getFrom()[0].toString()
+                    : "Unknown";
+            Object contentObj = message.getContent();
+            String rawContent = contentObj != null ? contentObj.toString() : "";
+
             System.out.println("\n=== Message Details ===");
-            System.out.println("From: " + message.getFrom()[0].toString());
-            System.out.println("Subject: " + message.getSubject());
+            System.out.println("From: " + fromAddr);
+            System.out.println("Subject: " + (message.getSubject() != null ? message.getSubject() : "(No Subject)"));
             System.out.println("Date: " + message.getSentDate());
-            System.out.println("Content:");
-            System.out.println("---");
-            System.out.println(message.getContent().toString());
-            System.out.println("---");
-            
-            // Process secure message if available
+
+            String displayContent = rawContent;
+            SecureMailService.ProcessedMessage processed = null;
             if (secureMailService != null) {
                 try {
-                    SecureMailService.ProcessedMessage processed = 
-                        secureMailService.processReceivedMessage(message.getContent().toString(), currentUser);
-                    
-                    System.out.println("\n--- Security Status ---");
-                    System.out.println("Encrypted: " + (processed.isEncrypted() ? "YES" : "NO"));
-                    System.out.println("Signed: " + (processed.isSigned() ? "YES" : "NO"));
-                    if (processed.isSigned()) {
-                        System.out.println("Signature Valid: " + (processed.isSignatureVerified() ? "YES" : "NO"));
-                        System.out.println("Sender: " + processed.getSenderEmail());
-                    }
-                    System.out.println("--- End Security Status ---");
+                    processed = secureMailService.processReceivedMessage(rawContent, currentUser);
+                    displayContent = processed.getDisplayContent();
                 } catch (Exception e) {
                     System.out.println("Error processing secure message: " + e.getMessage());
                 }
+            }
+
+            System.out.println("Content:");
+            System.out.println("---");
+            System.out.println(displayContent);
+            System.out.println("---");
+            
+            if (processed != null) {
+                System.out.println("\n--- Security Status ---");
+                System.out.println("Encrypted: " + (processed.isEncrypted() ? "YES" : "NO"));
+                System.out.println("Signed: " + (processed.isSigned() ? "YES" : "NO"));
+                if (processed.isSigned()) {
+                    System.out.println("Signature Valid: " + (processed.isSignatureVerified() ? "YES" : "NO"));
+                    System.out.println("Sender: " + processed.getSenderEmail());
+                }
+                if (processed.getError() != null) {
+                    System.out.println("Error: " + processed.getError());
+                }
+                System.out.println("--- End Security Status ---");
             }
             
         } catch (Exception e) {
@@ -260,26 +281,18 @@ public class CliMain {
         try {
             String finalBody = body.toString();
             
-            // Send secure mail if encryption/signing requested and service available
-            if ((encrypt || sign) && secureMailService != null) {
-                try {
-                    secureMailService.sendSecureMail(currentUser, currentPassword, to, subject, finalBody, encrypt, sign);
-                    System.out.println("Secure mail sent successfully!");
-                    if (encrypt) System.out.println("\u2713 Message was encrypted");
-                    if (sign) System.out.println("\u2713 Message was digitally signed");
-                    exportMailLog(to, subject, finalBody, encrypt, sign);
-                } catch (Exception e) {
-                    System.out.println("Error sending secure mail: " + e.getMessage());
-                    System.out.println("Falling back to plain text...");
-                    mailService.sendMail(currentUser, currentPassword, to, subject, finalBody);
-                    System.out.println("Plain mail sent successfully!");
-                    exportMailLog(to, subject, finalBody, false, false);
+            // Never silently downgrade encrypted/signed messages to plaintext on failure
+            if (encrypt || sign) {
+                if (secureMailService == null) {
+                    System.out.println("Error: Secure mail features are not available in the current mode. Message NOT sent.");
+                    return;
                 }
+                secureMailService.sendSecureMail(currentUser, currentPassword, to, subject, finalBody, encrypt, sign);
+                System.out.println("Secure mail sent successfully!");
+                if (encrypt) System.out.println("\u2713 Message was encrypted");
+                if (sign) System.out.println("\u2713 Message was digitally signed");
+                exportMailLog(to, subject, finalBody, encrypt, sign);
             } else {
-                if ((encrypt || sign) && secureMailService == null) {
-                    System.out.println("Secure mail features not available in demo mode.");
-                    System.out.println("Sending as plain text...");
-                }
                 mailService.sendMail(currentUser, currentPassword, to, subject, finalBody);
                 System.out.println("Mail sent successfully!");
                 exportMailLog(to, subject, finalBody, false, false);

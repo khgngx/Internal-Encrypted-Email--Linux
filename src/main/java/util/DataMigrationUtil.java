@@ -1,5 +1,6 @@
 package util;
 
+import java.io.ObjectInputFilter;
 import java.io.ObjectInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -65,6 +66,9 @@ public class DataMigrationUtil {
             logger.info("Using auth service: " + authService.getClass().getSimpleName());
             
             try (ObjectInputStream ois = new ObjectInputStream(Files.newInputStream(accountsFile))) {
+                ois.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
+                    "java.util.HashMap;java.util.concurrent.ConcurrentHashMap;java.util.Date;util.AccountManager$AccountInfo;!*"
+                ));
                 @SuppressWarnings("unchecked")
                 Map<String, AccountManager.AccountInfo> oldAccounts = 
                     (Map<String, AccountManager.AccountInfo>) ois.readObject();
@@ -77,15 +81,21 @@ public class DataMigrationUtil {
                         continue;
                     }
                     
-                    // Create new account
+                    // Hash plaintext password from legacy AccountManager storage
+                    String rawPassword = oldAccount.getPassword();
+                    String passwordHash = authService.hashPassword(rawPassword != null ? rawPassword : "");
+                    
                     Account newAccount = new Account(
                         oldAccount.getEmail(),
-                        oldAccount.getPassword(), // Already hashed in old format
+                        passwordHash,
                         oldAccount.getSmtpHost(),
                         oldAccount.getSmtpPort(),
                         oldAccount.getImapHost(),
                         oldAccount.getImapPort()
                     );
+                    if (registry.getConfig().isGuiRemoteMode()) {
+                        newAccount.setPlainPassword(rawPassword);
+                    }
                     
                     if (oldAccount.getLastLogin() != null) {
                         newAccount.setLastLoginAt(oldAccount.getLastLogin().toInstant()
@@ -124,6 +134,9 @@ public class DataMigrationUtil {
             AccountRepository accountRepo = registry.getAccountRepository();
             
             try (ObjectInputStream ois = new ObjectInputStream(Files.newInputStream(historyFile))) {
+                ois.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
+                    "java.util.HashMap;java.util.ArrayList;java.util.Date;util.MailHistoryManager$MailRecord;!*"
+                ));
                 @SuppressWarnings("unchecked")
                 Map<String, List<MailHistoryManager.MailRecord>> oldHistory = 
                     (Map<String, List<MailHistoryManager.MailRecord>>) ois.readObject();
@@ -164,8 +177,10 @@ public class DataMigrationUtil {
                         newEmail.setSignatureOk(oldRecord.isSigned()); // Assume old signed messages are valid
                         newEmail.setRead(oldRecord.isRead());
                         newEmail.setImportant(oldRecord.isImportant());
-                        newEmail.setCreatedAt(oldRecord.getTimestamp().toInstant()
-                            .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime());
+                        if (oldRecord.getTimestamp() != null) {
+                            newEmail.setCreatedAt(oldRecord.getTimestamp().toInstant()
+                                .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime());
+                        }
                         
                         emailRepo.save(newEmail);
                         migrated++;

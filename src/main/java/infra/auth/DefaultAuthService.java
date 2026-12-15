@@ -1,11 +1,15 @@
 package infra.auth;
 
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Optional;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
+
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
 
 import config.AppConfig;
 import core.model.Account;
@@ -19,6 +23,12 @@ public class DefaultAuthService implements AuthService {
     private static final Logger logger = Logger.getLogger(DefaultAuthService.class.getName());
     private static final String EMAIL_PATTERN = "^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$";
     private static final Pattern emailPattern = Pattern.compile(EMAIL_PATTERN);
+    private static final String PBKDF2_ALGORITHM = "PBKDF2WithHmacSHA256";
+    private static final String PBKDF2_PREFIX = "pbkdf2$";
+    private static final int PBKDF2_ITERATIONS = 100_000;
+    private static final int SALT_LENGTH = 16;
+    private static final int KEY_LENGTH_BITS = 256;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     
     private final AccountRepository accountRepository;
     private final AppConfig config;
@@ -50,15 +60,18 @@ public class DefaultAuthService implements AuthService {
         boolean passwordValid = false;
         
         if (config.isGuiRemoteMode() && account.getPlainPassword() != null) {
-            // Thử plainPassword trước (cho hMailServer accounts)
-            passwordValid = password.equals(account.getPlainPassword());
-            logger.info("Plain password check: " + passwordValid);
+            // Thử plainPassword trước (cho hMailServer accounts) bằng constant-time compare
+            passwordValid = MessageDigest.isEqual(
+                password.getBytes(StandardCharsets.UTF_8),
+                account.getPlainPassword().getBytes(StandardCharsets.UTF_8)
+            );
+            logger.fine("Plain password check completed");
         }
         
         if (!passwordValid) {
             // Thử hashedPassword (cho security)
             passwordValid = verifyPassword(password, account.getPasswordHash());
-            logger.info("Hashed password check: " + passwordValid);
+            logger.fine("Hashed password check completed");
         }
         
         if (passwordValid) {
@@ -140,28 +153,26 @@ public class DefaultAuthService implements AuthService {
     
     @Override
     public boolean emailExists(String email) {
+        if (email == null || email.trim().isEmpty()) {
+            return false;
+        }
         return accountRepository.existsByEmail(email.toLowerCase().trim());
     }
     
     @Override
     public String hashPassword(String password) {
+        if (password == null) {
+            throw new IllegalArgumentException("Password cannot be null");
+        }
         try {
-            // Generate salt
-            SecureRandom random = new SecureRandom();
-            byte[] salt = new byte[16];
-            random.nextBytes(salt);
+            byte[] salt = new byte[SALT_LENGTH];
+            SECURE_RANDOM.nextBytes(salt);
             
-            // Hash password with salt
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            md.update(salt);
-            byte[] hashedPassword = md.digest(password.getBytes("UTF-8"));
+            byte[] derivedKey = pbkdf2(password.toCharArray(), salt, PBKDF2_ITERATIONS, KEY_LENGTH_BITS);
             
-            // Combine salt and hash
-            byte[] combined = new byte[salt.length + hashedPassword.length];
-            System.arraycopy(salt, 0, combined, 0, salt.length);
-            System.arraycopy(hashedPassword, 0, combined, salt.length, hashedPassword.length);
-            
-            return Base64.getEncoder().encodeToString(combined);
+            return PBKDF2_PREFIX + PBKDF2_ITERATIONS + "$"
+                    + Base64.getEncoder().encodeToString(salt) + "$"
+                    + Base64.getEncoder().encodeToString(derivedKey);
             
         } catch (Exception e) {
             logger.severe("Failed to hash password: " + e.getMessage());
@@ -171,28 +182,56 @@ public class DefaultAuthService implements AuthService {
     
     @Override
     public boolean verifyPassword(String password, String hash) {
+        if (password == null || hash == null || hash.isEmpty()) {
+            return false;
+        }
         try {
+            if (hash.startsWith(PBKDF2_PREFIX)) {
+                String[] parts = hash.split("\\$");
+                if (parts.length != 4) {
+                    return false;
+                }
+                int iterations = Integer.parseInt(parts[1]);
+                if (iterations <= 0) {
+                    return false;
+                }
+                byte[] salt = Base64.getDecoder().decode(parts[2]);
+                byte[] storedHash = Base64.getDecoder().decode(parts[3]);
+                byte[] computedHash = pbkdf2(password.toCharArray(), salt, iterations, storedHash.length * 8);
+                return MessageDigest.isEqual(storedHash, computedHash);
+            }
+
+            // Legacy salted SHA-256 hash verification for backward compatibility
             byte[] combined = Base64.getDecoder().decode(hash);
+            if (combined.length <= SALT_LENGTH) {
+                return false;
+            }
             
-            // Extract salt (first 16 bytes)
-            byte[] salt = new byte[16];
-            System.arraycopy(combined, 0, salt, 0, 16);
+            byte[] salt = new byte[SALT_LENGTH];
+            System.arraycopy(combined, 0, salt, 0, SALT_LENGTH);
             
-            // Extract stored hash (remaining bytes)
-            byte[] storedHash = new byte[combined.length - 16];
-            System.arraycopy(combined, 16, storedHash, 0, storedHash.length);
+            byte[] storedHash = new byte[combined.length - SALT_LENGTH];
+            System.arraycopy(combined, SALT_LENGTH, storedHash, 0, storedHash.length);
             
-            // Hash the provided password with the same salt
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             md.update(salt);
-            byte[] hashedPassword = md.digest(password.getBytes("UTF-8"));
+            byte[] hashedPassword = md.digest(password.getBytes(StandardCharsets.UTF_8));
             
-            // Compare hashes
             return MessageDigest.isEqual(storedHash, hashedPassword);
             
         } catch (Exception e) {
-            logger.severe("Failed to verify password: " + e.getMessage());
+            logger.warning("Failed to verify password: " + e.getMessage());
             return false;
+        }
+    }
+
+    private byte[] pbkdf2(char[] password, byte[] salt, int iterations, int keyLengthBits) throws Exception {
+        PBEKeySpec spec = new PBEKeySpec(password, salt, iterations, keyLengthBits);
+        try {
+            SecretKeyFactory skf = SecretKeyFactory.getInstance(PBKDF2_ALGORITHM);
+            return skf.generateSecret(spec).getEncoded();
+        } finally {
+            spec.clearPassword();
         }
     }
 }

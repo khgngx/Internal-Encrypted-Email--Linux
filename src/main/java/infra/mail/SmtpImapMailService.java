@@ -78,8 +78,8 @@ public class SmtpImapMailService implements MailService {
         MimeMessage message = new MimeMessage(session);
         message.setFrom(new InternetAddress(from));
         message.setRecipients(Message.RecipientType.TO, InternetAddress.parse(to));
-        message.setSubject(subject);
-        message.setText(body);
+        message.setSubject(subject, "UTF-8");
+        message.setText(body, "UTF-8");
         
         Transport.send(message);
         logger.info(() -> "Mail sent: " + from + " -> " + to + " [" + subject + "]");
@@ -94,18 +94,17 @@ public class SmtpImapMailService implements MailService {
 
         props.put("mail.imap.host", imapHost);
         props.put("mail.imap.port", String.valueOf(imapPort));
+        props.put("mail.imap.connectiontimeout", "10000");
+        props.put("mail.imap.timeout", "10000");
 
-        // Security config
-        if (config.isGuiRemoteMode()) {
+        // Security config based on mode and port
+        if (config.isGuiRemoteMode() && imapPort == 993) {
             props.put("mail.imap.ssl.enable", "true");
         } else {
             props.put("mail.imap.ssl.enable", "false");
         }
 
         Session session = Session.getInstance(props);
-        Store store = session.getStore("imap");
-
-        // Kết nối
         String imapUser = email;
         if (config.isCliLocalMode()) {
             int atIndex = email.indexOf('@');
@@ -113,47 +112,48 @@ public class SmtpImapMailService implements MailService {
                 imapUser = email.substring(0, atIndex);
             }
         }
-        store.connect(imapHost, imapUser, password);
 
         List<Message> result = new ArrayList<>();
 
-        // === ĐOẠN CODE MỚI: QUÉT TẤT CẢ CÁC THƯ MỤC ===
-        System.out.println("--- BẮT ĐẦU QUÉT TÌM THƯ CHO: " + email + " ---");
+        try (Store store = session.getStore("imap")) {
+            store.connect(imapHost, imapUser, password);
 
-        // Lấy danh sách tất cả thư mục trên server
-        Folder defaultFolder = store.getDefaultFolder();
-        Folder[] allFolders = defaultFolder.list("*");
+            Folder defaultFolder = store.getDefaultFolder();
+            Folder[] allFolders = defaultFolder.list("*");
 
-        for (Folder folder : allFolders) {
-            try {
-                // Mở từng thư mục để xem (Mở chế độ chỉ đọc)
-                if ((folder.getType() & Folder.HOLDS_MESSAGES) != 0) {
+            for (Folder folder : allFolders) {
+                if ((folder.getType() & Folder.HOLDS_MESSAGES) == 0) {
+                    continue;
+                }
+                try {
                     folder.open(Folder.READ_ONLY);
                     int messageCount = folder.getMessageCount();
-                    System.out.println("   + Thư mục [" + folder.getFullName() + "] có: " + messageCount + " lá thư.");
+                    logger.fine("Folder [" + folder.getFullName() + "] has " + messageCount + " message(s)");
 
-                    // Nếu có thư, lấy hết ra để xem
-                    if (messageCount > 0) {
+                    if (messageCount > 0 && folder.getFullName().equalsIgnoreCase("INBOX")) {
                         Message[] msgs = folder.getMessages();
-                        // Nếu đây là INBOX thì thêm vào kết quả trả về cho giao diện
-                        if (folder.getFullName().equalsIgnoreCase("INBOX")) {
-                            java.util.Collections.addAll(result, msgs);
-                        } else {
-                            // Nếu thư nằm ở Junk hay chỗ khác, in ra Console để biết đường tìm
-                            for (Message m : msgs) {
-                                System.out.println("     -> TÌM THẤY THƯ LẠC ở [" + folder.getFullName() + "]: " + m.getSubject());
+                        for (Message msg : msgs) {
+                            // Copy into detached MimeMessage so content remains readable after closing folder/store
+                            if (msg instanceof MimeMessage) {
+                                result.add(new MimeMessage((MimeMessage) msg));
+                            } else {
+                                result.add(msg);
                             }
                         }
                     }
-                    // Không đóng folder ngay vì Message object cần folder mở để đọc nội dung (Lazy load)
-                    // Nhưng trong phạm vi bài này ta đóng để tránh lỗi connection limit nếu mở quá nhiều
-                    // folder.close(false);
+                } catch (Exception ex) {
+                    logger.warning("Could not read folder " + folder.getFullName() + ": " + ex.getMessage());
+                } finally {
+                    if (folder.isOpen()) {
+                        try {
+                            folder.close(false);
+                        } catch (Exception closeEx) {
+                            logger.warning("Failed to close folder " + folder.getFullName() + ": " + closeEx.getMessage());
+                        }
+                    }
                 }
-            } catch (Exception ex) {
-                System.out.println("   ! Không đọc được thư mục " + folder.getFullName() + ": " + ex.getMessage());
             }
         }
-        System.out.println("--- KẾT THÚC QUÉT ---");
 
         return result;
     }
@@ -163,9 +163,19 @@ public class SmtpImapMailService implements MailService {
         try {
             // Test SMTP connection
             Properties smtpProps = new Properties();
+            int smtpPort = config.getSmtpPort();
             smtpProps.put("mail.smtp.host", config.getSmtpHost());
-            smtpProps.put("mail.smtp.port", String.valueOf(config.getSmtpPort()));
+            smtpProps.put("mail.smtp.port", String.valueOf(smtpPort));
             smtpProps.put("mail.smtp.auth", config.isGuiRemoteMode() ? "true" : "false");
+
+            if (config.isGuiRemoteMode()) {
+                if (smtpPort == 587) {
+                    smtpProps.put("mail.smtp.starttls.enable", "true");
+                    smtpProps.put("mail.smtp.starttls.required", "false");
+                } else if (smtpPort == 465) {
+                    smtpProps.put("mail.smtp.ssl.enable", "true");
+                }
+            }
 
             // Use shorter timeouts to avoid long hangs during CLI login
             String smtpTimeout = config.isCliLocalMode() ? "2000" : "5000"; // ms
@@ -173,37 +183,38 @@ public class SmtpImapMailService implements MailService {
             smtpProps.put("mail.smtp.timeout", smtpTimeout);
             
             Session smtpSession = Session.getInstance(smtpProps);
-            Transport transport = smtpSession.getTransport("smtp");
-            
-            if (config.isGuiRemoteMode()) {
-                transport.connect(config.getSmtpHost(), email, password);
-            } else {
-                transport.connect(config.getSmtpHost(), null, null);
+            try (Transport transport = smtpSession.getTransport("smtp")) {
+                if (config.isGuiRemoteMode()) {
+                    transport.connect(config.getSmtpHost(), email, password);
+                } else {
+                    transport.connect(config.getSmtpHost(), null, null);
+                }
             }
-            transport.close();
             
             // Test IMAP connection
             Properties imapProps = new Properties();
+            int imapPort = config.getImapPort();
             imapProps.put("mail.imap.host", config.getImapHost());
-            imapProps.put("mail.imap.port", String.valueOf(config.getImapPort()));
+            imapProps.put("mail.imap.port", String.valueOf(imapPort));
+            if (config.isGuiRemoteMode() && imapPort == 993) {
+                imapProps.put("mail.imap.ssl.enable", "true");
+            }
 
             String imapTimeout = config.isCliLocalMode() ? "2000" : "5000"; // ms
             imapProps.put("mail.imap.connectiontimeout", imapTimeout);
             imapProps.put("mail.imap.timeout", imapTimeout);
             
             Session imapSession = Session.getInstance(imapProps);
-            Store store = imapSession.getStore("imap");
-            
-            String imapUser = email;
-            if (config.isCliLocalMode()) {
-                int atIndex = email.indexOf('@');
-                if (atIndex > 0) {
-                    imapUser = email.substring(0, atIndex);
+            try (Store store = imapSession.getStore("imap")) {
+                String imapUser = email;
+                if (config.isCliLocalMode()) {
+                    int atIndex = email.indexOf('@');
+                    if (atIndex > 0) {
+                        imapUser = email.substring(0, atIndex);
+                    }
                 }
+                store.connect(config.getImapHost(), imapUser, password);
             }
-
-            store.connect(config.getImapHost(), imapUser, password);
-            store.close();
             
             logger.info("Mail server connection test successful for: " + email);
             return true;

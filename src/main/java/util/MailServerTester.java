@@ -26,18 +26,20 @@ public class MailServerTester {
             AppConfig config = AppConfig.getInstance();
             String smtpHost = config.getSmtpHost();
             int smtpPort = config.getSmtpPort();
+            String imapHost = config.getImapHost();
             int imapPort = config.getImapPort();
             
             System.out.println("Configuration:");
             System.out.println("- SMTP Host: " + smtpHost);
             System.out.println("- SMTP Port: " + smtpPort);
+            System.out.println("- IMAP Host: " + imapHost);
             System.out.println("- IMAP Port: " + imapPort);
             System.out.println();
             
             // Test 1: Basic network connectivity
             System.out.println("Test 1: Network connectivity...");
             tester.testNetworkConnection(smtpHost, smtpPort);
-            tester.testNetworkConnection(smtpHost, imapPort);
+            tester.testNetworkConnection(imapHost, imapPort);
             
             // Test 2: SMTP greeting
             System.out.println("\nTest 2: SMTP greeting...");
@@ -49,7 +51,7 @@ public class MailServerTester {
             
             // Test 4: IMAP connection
             System.out.println("\nTest 4: IMAP connection...");
-            tester.testImapConnection(smtpHost, imapPort);
+            tester.testImapConnection(imapHost, imapPort);
             
         } catch (Exception e) {
             System.err.println("ERROR: " + e.getMessage());
@@ -68,22 +70,24 @@ public class MailServerTester {
     }
     
     private void testSmtpGreeting(String host, int port) {
-        try (Socket socket = new Socket(host, port);
-             BufferedReader reader = new BufferedReader(new InputStreamReader(socket.getInputStream()));
-             PrintWriter writer = new PrintWriter(socket.getOutputStream(), true)) {
-            
-            // Read greeting
-            String greeting = reader.readLine();
-            System.out.println("✓ SMTP Greeting: " + greeting);
-            
-            // Send EHLO
-            writer.println("EHLO test");
-            String ehloResponse = reader.readLine();
-            System.out.println("✓ EHLO Response: " + ehloResponse);
-            
-            // Send QUIT
-            writer.println("QUIT");
-            
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(host, port), 5000);
+            socket.setSoTimeout(5000);
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(socket.getInputStream()));
+                 PrintWriter writer = new PrintWriter(socket.getOutputStream(), true)) {
+                
+                // Read greeting
+                String greeting = reader.readLine();
+                System.out.println("✓ SMTP Greeting: " + greeting);
+                
+                // Send EHLO
+                writer.println("EHLO test");
+                String ehloResponse = reader.readLine();
+                System.out.println("✓ EHLO Response: " + ehloResponse);
+                
+                // Send QUIT
+                writer.println("QUIT");
+            }
         } catch (Exception e) {
             System.out.println("✗ SMTP Greeting FAILED: " + e.getMessage());
         }
@@ -98,16 +102,18 @@ public class MailServerTester {
             props.put("mail.smtp.connectiontimeout", "5000");
             props.put("mail.smtp.timeout", "5000");
             
+            String testUser = System.getProperty("mail.test.user", "test@gmail.com");
+            String testPass = System.getProperty("mail.test.password", "123456");
             Session session = Session.getInstance(props, new jakarta.mail.Authenticator() {
                 @Override
                 protected jakarta.mail.PasswordAuthentication getPasswordAuthentication() {
-                    return new jakarta.mail.PasswordAuthentication("test@gmail.com", "123456");
+                    return new jakarta.mail.PasswordAuthentication(testUser, testPass);
                 }
             });
             
-            Transport transport = session.getTransport("smtp");
-            transport.connect(host, "test@gmail.com", "123456");
-            transport.close();
+            try (Transport transport = session.getTransport("smtp")) {
+                transport.connect(host, testUser, testPass);
+            }
             
             System.out.println("✓ JavaMail SMTP connection OK");
             
@@ -124,10 +130,12 @@ public class MailServerTester {
             props.put("mail.imap.connectiontimeout", "5000");
             props.put("mail.imap.timeout", "5000");
             
+            String testUser = System.getProperty("mail.test.user", "test@gmail.com");
+            String testPass = System.getProperty("mail.test.password", "123456");
             Session session = Session.getInstance(props);
-            Store store = session.getStore("imap");
-            store.connect(host, "test@gmail.com", "123456");
-            store.close();
+            try (Store store = session.getStore("imap")) {
+                store.connect(host, testUser, testPass);
+            }
             
             System.out.println("✓ IMAP connection OK");
             

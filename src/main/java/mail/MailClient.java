@@ -21,9 +21,9 @@ import jakarta.mail.internet.MimeMessage;
  */
 public class MailClient {
     private static final Logger logger = Logger.getLogger(MailClient.class.getName());
-    private static GreenMail greenMail;
+    private static volatile GreenMail greenMail;
 
-    public static void startDemoServer() {
+    public static synchronized void startDemoServer() {
         if (greenMail != null) return;
 
         ServerSetup smtp = new ServerSetup(3025, null, ServerSetup.PROTOCOL_SMTP);
@@ -74,9 +74,15 @@ public class MailClient {
                 inbox.open(Folder.READ_ONLY);
                 Message[] messages = inbox.getMessages();
 
-                // Use Collections.addAll instead of manual array copy
-                List<Message> result = new ArrayList<>();
-                java.util.Collections.addAll(result, messages);
+                // Copy into detached MimeMessage before closing folder/store
+                List<Message> result = new ArrayList<>(messages.length);
+                for (Message msg : messages) {
+                    if (msg instanceof MimeMessage) {
+                        result.add(new MimeMessage((MimeMessage) msg));
+                    } else {
+                        result.add(msg);
+                    }
+                }
                 
                 return result;
             }
@@ -92,9 +98,13 @@ public class MailClient {
             
             for (Message message : messages) {
                 String messageId = "inbox_" + System.currentTimeMillis() + "_" + message.getMessageNumber();
-                String from = message.getFrom()[0].toString();
-                String subject = message.getSubject();
-                String body = message.getContent().toString();
+                jakarta.mail.Address[] fromAddrs = message.getFrom();
+                String from = (fromAddrs != null && fromAddrs.length > 0 && fromAddrs[0] != null)
+                        ? fromAddrs[0].toString()
+                        : "unknown";
+                String subject = message.getSubject() != null ? message.getSubject() : "(No Subject)";
+                Object contentObj = message.getContent();
+                String body = contentObj != null ? contentObj.toString() : "";
                 
                 // Process the message for encryption and signatures
                 SecureMailClient.ProcessedMessage processed = SecureMailClient.processReceivedMessage(body);

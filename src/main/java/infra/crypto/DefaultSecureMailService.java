@@ -42,24 +42,29 @@ public class DefaultSecureMailService implements SecureMailService {
         logger.info("Sending secure mail from " + from + " to " + to + 
                    " (encrypt=" + encrypt + ", sign=" + sign + ")");
         
-        String processedBody = body;
+        String processedBody = body != null ? body : "";
         
-        // Apply encryption if requested
-        if (encrypt) {
-            if (!keyService.hasKeyPair(to)) {
-                throw new IllegalStateException("Recipient " + to + " does not have a public key for encryption");
-            }
-            processedBody = encryptMessage(processedBody, to);
-            logger.info("Message encrypted for recipient: " + to);
-        }
-        
-        // Apply digital signature if requested
+        // Sign first (sign-then-encrypt) so recipient decrypts then verifies signature
+        // and sender signature metadata stays confidential inside the encrypted payload
         if (sign) {
-            if (!keyService.hasKeyPair(from)) {
-                throw new IllegalStateException("Sender " + from + " does not have a private key for signing");
+            try {
+                keyService.getPrivateKey(from);
+            } catch (Exception e) {
+                throw new IllegalStateException("Sender " + from + " does not have a private key for signing", e);
             }
             processedBody = signMessage(processedBody, from);
             logger.info("Message digitally signed by: " + from);
+        }
+        
+        // Apply encryption if requested (only recipient's public key is required)
+        if (encrypt) {
+            try {
+                keyService.getPublicKey(to);
+            } catch (Exception e) {
+                throw new IllegalStateException("Recipient " + to + " does not have a public key for encryption", e);
+            }
+            processedBody = encryptMessage(processedBody, to);
+            logger.info("Message encrypted for recipient: " + to);
         }
         
         // Send the processed message
@@ -72,8 +77,20 @@ public class DefaultSecureMailService implements SecureMailService {
         ProcessedMessage processed = new ProcessedMessage();
         processed.setOriginalMessage(rawMessage);
         
+        if (rawMessage == null) {
+            processed.setDecryptedContent("");
+            return processed;
+        }
+        
         try {
             String currentContent = rawMessage;
+            boolean signatureHandled = false;
+            
+            // Handle outer signature (legacy encrypt-then-sign or signed-only messages)
+            if (isSigned(currentContent) && (!isEncrypted(currentContent) || hasOuterSignature(currentContent))) {
+                currentContent = verifyAndStripSignature(currentContent, processed);
+                signatureHandled = true;
+            }
             
             // Check for encryption
             if (isEncrypted(currentContent)) {
@@ -84,25 +101,14 @@ public class DefaultSecureMailService implements SecureMailService {
                 processed.setEncrypted(false);
             }
             
-            // Check for digital signature
-            if (isSigned(currentContent)) {
-                processed.setSigned(true);
-                SignatureInfo sigInfo = extractSignatureInfo(currentContent);
-                processed.setSenderEmail(sigInfo.senderEmail);
-                
-                // Verify signature
-                String messageContent = removeSignature(currentContent);
-                processed.setSignatureVerified(verifySignature(messageContent, sigInfo, processed.getSenderEmail()));
-                
-                // Remove signature from display content
-                currentContent = messageContent;
-                
-                logger.info("Digital signature verification: " + 
-                           (processed.isSignatureVerified() ? "PASSED" : "FAILED") + 
-                           " for sender: " + processed.getSenderEmail());
-            } else {
-                processed.setSigned(false);
-                processed.setSignatureVerified(false);
+            // Check for inner digital signature (sign-then-encrypt)
+            if (!signatureHandled) {
+                if (isSigned(currentContent)) {
+                    currentContent = verifyAndStripSignature(currentContent, processed);
+                } else {
+                    processed.setSigned(false);
+                    processed.setSignatureVerified(false);
+                }
             }
             
             processed.setDecryptedContent(currentContent);
@@ -119,6 +125,31 @@ public class DefaultSecureMailService implements SecureMailService {
         }
         
         return processed;
+    }
+    
+    private boolean hasOuterSignature(String message) {
+        int encryptedEnd = message.indexOf(ENCRYPTED_END);
+        int signatureStart = message.indexOf(SIGNATURE_START);
+        return encryptedEnd >= 0 && signatureStart > encryptedEnd;
+    }
+    
+    private String verifyAndStripSignature(String content, ProcessedMessage processed) throws Exception {
+        processed.setSigned(true);
+        SignatureInfo sigInfo = extractSignatureInfo(content);
+        processed.setSenderEmail(sigInfo.senderEmail);
+        
+        String messageContent = removeSignature(content);
+        boolean verified = verifySignature(messageContent, sigInfo, processed.getSenderEmail());
+        if (!verified && messageContent.contains("\r\n")) {
+            // Retry with normalized LF line endings in case SMTP/IMAP converted LF to CRLF
+            verified = verifySignature(messageContent.replace("\r\n", "\n"), sigInfo, processed.getSenderEmail());
+        }
+        processed.setSignatureVerified(verified);
+        
+        logger.info("Digital signature verification: " +
+                   (processed.isSignatureVerified() ? "PASSED" : "FAILED") +
+                   " for sender: " + processed.getSenderEmail());
+        return messageContent;
     }
     
     private String encryptMessage(String message, String recipientEmail) throws Exception {
@@ -144,9 +175,9 @@ public class DefaultSecureMailService implements SecureMailService {
     }
     
     private String decryptMessage(String encryptedMessage, String recipientEmail) throws Exception {
-        // Extract wrapped key and content
-        Pattern keyPattern = Pattern.compile("Wrapped-Key: (.+)");
-        Pattern contentPattern = Pattern.compile("Content: (.+)");
+        // Extract wrapped key and content (strip CR/LF safely for SMTP/IMAP messages)
+        Pattern keyPattern = Pattern.compile("Wrapped-Key:\\s*([^\\r\\n]+)");
+        Pattern contentPattern = Pattern.compile("Content:\\s*([^\\r\\n]+)");
         
         Matcher keyMatcher = keyPattern.matcher(encryptedMessage);
         Matcher contentMatcher = contentPattern.matcher(encryptedMessage);
@@ -155,8 +186,8 @@ public class DefaultSecureMailService implements SecureMailService {
             throw new IllegalArgumentException("Invalid encrypted message format");
         }
         
-        String wrappedKey = keyMatcher.group(1);
-        String encryptedContent = contentMatcher.group(1);
+        String wrappedKey = keyMatcher.group(1).trim();
+        String encryptedContent = contentMatcher.group(1).trim();
         
         // Unwrap AES key with recipient's private key
         PrivateKey recipientPrivateKey = keyService.getPrivateKey(recipientEmail);
@@ -184,27 +215,30 @@ public class DefaultSecureMailService implements SecureMailService {
     }
     
     private boolean isEncrypted(String message) {
-        return message.contains(ENCRYPTED_START) && message.contains(ENCRYPTED_END);
+        return message != null && message.contains(ENCRYPTED_START) && message.contains(ENCRYPTED_END);
     }
     
     private boolean isSigned(String message) {
-        return message.contains(SIGNATURE_START) && message.contains(SIGNATURE_END);
+        return message != null && message.contains(SIGNATURE_START) && message.contains(SIGNATURE_END);
     }
     
     private SignatureInfo extractSignatureInfo(String message) {
-        Pattern senderPattern = Pattern.compile("Sender: (.+)");
-        Pattern signaturePattern = Pattern.compile("Signature: (.+)");
-        Pattern timestampPattern = Pattern.compile("Timestamp: (.+)");
+        int signatureStart = message.lastIndexOf(SIGNATURE_START);
+        String sigBlock = signatureStart >= 0 ? message.substring(signatureStart) : message;
         
-        Matcher senderMatcher = senderPattern.matcher(message);
-        Matcher signatureMatcher = signaturePattern.matcher(message);
-        Matcher timestampMatcher = timestampPattern.matcher(message);
+        Pattern senderPattern = Pattern.compile("Sender:\\s*([^\\r\\n]+)");
+        Pattern signaturePattern = Pattern.compile("Signature:\\s*([^\\r\\n]+)");
+        Pattern timestampPattern = Pattern.compile("Timestamp:\\s*([^\\r\\n]+)");
+        
+        Matcher senderMatcher = senderPattern.matcher(sigBlock);
+        Matcher signatureMatcher = signaturePattern.matcher(sigBlock);
+        Matcher timestampMatcher = timestampPattern.matcher(sigBlock);
         
         SignatureInfo info = new SignatureInfo();
-        if (senderMatcher.find()) info.senderEmail = senderMatcher.group(1);
-        if (signatureMatcher.find()) info.signature = signatureMatcher.group(1);
+        if (senderMatcher.find()) info.senderEmail = senderMatcher.group(1).trim();
+        if (signatureMatcher.find()) info.signature = signatureMatcher.group(1).trim();
         if (timestampMatcher.find()) {
-            info.timestamp = timestampMatcher.group(1);
+            info.timestamp = timestampMatcher.group(1).trim();
             logger.fine("Extracted signature timestamp: " + info.timestamp);
         }
         
@@ -212,9 +246,19 @@ public class DefaultSecureMailService implements SecureMailService {
     }
     
     private String removeSignature(String message) {
-        int signatureStart = message.indexOf(SIGNATURE_START);
-        if (signatureStart > 0) {
-            return message.substring(0, signatureStart).trim();
+        int signatureStart = message.lastIndexOf(SIGNATURE_START);
+        if (signatureStart >= 0) {
+            String before = message.substring(0, signatureStart);
+            if (before.endsWith("\r\n\r\n")) {
+                return before.substring(0, before.length() - 4);
+            } else if (before.endsWith("\n\n")) {
+                return before.substring(0, before.length() - 2);
+            } else if (before.endsWith("\r\n")) {
+                return before.substring(0, before.length() - 2);
+            } else if (before.endsWith("\n")) {
+                return before.substring(0, before.length() - 1);
+            }
+            return before;
         }
         return message;
     }

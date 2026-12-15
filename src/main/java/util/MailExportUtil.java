@@ -2,6 +2,7 @@ package util;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -32,7 +33,7 @@ public class MailExportUtil {
         LocalDateTime now = LocalDateTime.now();
 
         try {
-            Path dir = Paths.get(EXPORT_DIR);
+            Path dir = Paths.get(EXPORT_DIR).toAbsolutePath().normalize();
             if (!Files.exists(dir)) {
                 Files.createDirectories(dir);
             }
@@ -40,9 +41,12 @@ public class MailExportUtil {
             String safeFrom = sanitizeForFile(from);
             String safeTo = sanitizeForFile(to);
             String fileName = "mail_" + FILE_TS_FORMAT.format(now) + "_" + safeFrom + "_to_" + safeTo + ".txt";
-            Path file = dir.resolve(fileName);
+            Path file = dir.resolve(fileName).normalize();
+            if (!file.startsWith(dir)) {
+                throw new SecurityException("Invalid export file path: " + fileName);
+            }
 
-            try (BufferedWriter writer = Files.newBufferedWriter(file)) {
+            try (BufferedWriter writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
                 writer.write("Sender: " + from);
                 writer.newLine();
                 writer.write("Recipient: " + to);
@@ -78,7 +82,7 @@ public class MailExportUtil {
             return "unknown";
         }
         String result = value.replace("@", "_at_").replace(":", "_");
-        result = result.replaceAll("[^a-zA-Z0-9._-]", "_");
+        result = result.replaceAll("[^a-zA-Z0-9._-]", "_").replace("..", "_");
         if (result.length() > 50) {
             result = result.substring(0, 50);
         }

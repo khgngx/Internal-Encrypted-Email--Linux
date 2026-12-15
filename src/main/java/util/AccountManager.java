@@ -1,14 +1,17 @@
 package util;
 
+import java.io.ObjectInputFilter;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
@@ -20,8 +23,9 @@ public class AccountManager {
     private static final String ACCOUNTS_FILE = "data/accounts.dat";
     private static final String EMAIL_PATTERN = "^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$";
     private static final Pattern emailPattern = Pattern.compile(EMAIL_PATTERN);
+    private static final Object FILE_LOCK = new Object();
     
-    private static final Map<String, AccountInfo> accounts = new HashMap<>();
+    private static final Map<String, AccountInfo> accounts = new ConcurrentHashMap<>();
     
     public static class AccountInfo implements java.io.Serializable {
         private static final long serialVersionUID = 1L;
@@ -128,6 +132,9 @@ public class AccountManager {
      * Retrieves account information
      */
     public static AccountInfo getAccount(String email) {
+        if (email == null) {
+            return null;
+        }
         return accounts.get(email.toLowerCase().trim());
     }
     
@@ -135,13 +142,16 @@ public class AccountManager {
      * Gets all saved accounts
      */
     public static Collection<AccountInfo> getAllAccounts() {
-        return accounts.values();
+        return new ArrayList<>(accounts.values());
     }
     
     /**
      * Removes an account
      */
     public static boolean removeAccount(String email) {
+        if (email == null) {
+            return false;
+        }
         AccountInfo removed = accounts.remove(email.toLowerCase().trim());
         if (removed != null) {
             saveAccountsToFile();
@@ -155,7 +165,11 @@ public class AccountManager {
      * Updates last login time
      */
     public static void updateLastLogin(String email) {
-        AccountInfo account = accounts.get(email.toLowerCase().trim());
+        if (email == null) {
+            return;
+        }
+        String key = email.toLowerCase().trim();
+        AccountInfo account = accounts.get(key);
         if (account != null) {
             AccountInfo updatedAccount = new AccountInfo(
                 account.getEmail(),
@@ -167,7 +181,7 @@ public class AccountManager {
                 new Date(),
                 account.isActive()
             );
-            accounts.put(email.toLowerCase().trim(), updatedAccount);
+            accounts.put(key, updatedAccount);
             saveAccountsToFile();
         }
     }
@@ -176,22 +190,29 @@ public class AccountManager {
      * Loads accounts from file
      */
     private static void loadAccounts() {
-        try {
-            Path filePath = Paths.get(ACCOUNTS_FILE);
-            if (!Files.exists(filePath)) {
-                logger.info("No accounts file found, starting with empty accounts");
-                return;
+        synchronized (FILE_LOCK) {
+            try {
+                Path filePath = Paths.get(ACCOUNTS_FILE);
+                if (!Files.exists(filePath)) {
+                    logger.info("No accounts file found, starting with empty accounts");
+                    return;
+                }
+                
+                try (ObjectInputStream ois = new ObjectInputStream(Files.newInputStream(filePath))) {
+                    ois.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
+                        "java.util.HashMap;java.util.Date;util.AccountManager$AccountInfo;!*"
+                    ));
+                    @SuppressWarnings("unchecked")
+                    Map<String, AccountInfo> loadedAccounts = (Map<String, AccountInfo>) ois.readObject();
+                    if (loadedAccounts != null) {
+                        accounts.putAll(loadedAccounts);
+                    }
+                    logger.info("Loaded " + accounts.size() + " accounts from file");
+                }
+                
+            } catch (Exception e) {
+                logger.warning("Failed to load accounts: " + e.getMessage());
             }
-            
-            try (ObjectInputStream ois = new ObjectInputStream(Files.newInputStream(filePath))) {
-                @SuppressWarnings("unchecked")
-                Map<String, AccountInfo> loadedAccounts = (Map<String, AccountInfo>) ois.readObject();
-                accounts.putAll(loadedAccounts);
-                logger.info("Loaded " + accounts.size() + " accounts from file");
-            }
-            
-        } catch (Exception e) {
-            logger.warning("Failed to load accounts: " + e.getMessage());
         }
     }
     
@@ -199,14 +220,20 @@ public class AccountManager {
      * Saves accounts to file
      */
     private static void saveAccountsToFile() {
-        try {
-            Path filePath = Paths.get(ACCOUNTS_FILE);
-            try (ObjectOutputStream oos = new ObjectOutputStream(Files.newOutputStream(filePath))) {
-                oos.writeObject(accounts);
-                logger.info("Accounts saved to file");
+        synchronized (FILE_LOCK) {
+            try {
+                Path filePath = Paths.get(ACCOUNTS_FILE);
+                Path parent = filePath.getParent();
+                if (parent != null) {
+                    Files.createDirectories(parent);
+                }
+                try (ObjectOutputStream oos = new ObjectOutputStream(Files.newOutputStream(filePath))) {
+                    oos.writeObject(new HashMap<>(accounts));
+                    logger.info("Accounts saved to file");
+                }
+            } catch (Exception e) {
+                logger.severe("Failed to save accounts: " + e.getMessage());
             }
-        } catch (Exception e) {
-            logger.severe("Failed to save accounts: " + e.getMessage());
         }
     }
     
@@ -214,8 +241,11 @@ public class AccountManager {
      * Validates login credentials
      */
     public static boolean validateLogin(String email, String password) {
+        if (email == null || password == null) {
+            return false;
+        }
         AccountInfo account = getAccount(email);
-        if (account == null) {
+        if (account == null || account.getPassword() == null) {
             return false;
         }
         
@@ -235,7 +265,7 @@ public class AccountManager {
             return "Email address is required";
         }
         
-        String trimmedEmail = email.trim();
+        String trimmedEmail = email.trim().toLowerCase();
         
         if (!emailPattern.matcher(trimmedEmail).matches()) {
             return "Invalid email format. Please enter a valid email address";

@@ -1,5 +1,6 @@
 package util;
 
+import java.io.ObjectInputFilter;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.nio.file.Files;
@@ -78,7 +79,10 @@ public class MailHistoryManager {
     /**
      * Adds a mail record to the specified folder
      */
-    public static void addMailRecord(String folder, MailRecord record) {
+    public static synchronized void addMailRecord(String folder, MailRecord record) {
+        if (folder == null || record == null) {
+            return;
+        }
         folderHistory.computeIfAbsent(folder, k -> new ArrayList<>()).add(record);
         saveHistory();
         logger.info("Added mail record to " + folder + ": " + record.getSubject());
@@ -87,14 +91,20 @@ public class MailHistoryManager {
     /**
      * Gets all mail records for a specific folder
      */
-    public static List<MailRecord> getFolderMails(String folder) {
+    public static synchronized List<MailRecord> getFolderMails(String folder) {
+        if (folder == null) {
+            return new ArrayList<>();
+        }
         return new ArrayList<>(folderHistory.getOrDefault(folder, new ArrayList<>()));
     }
     
     /**
      * Gets unread mail count for a folder
      */
-    public static int getUnreadCount(String folder) {
+    public static synchronized int getUnreadCount(String folder) {
+        if (folder == null) {
+            return 0;
+        }
         return (int) folderHistory.getOrDefault(folder, new ArrayList<>())
                 .stream()
                 .filter(record -> !record.isRead())
@@ -104,12 +114,15 @@ public class MailHistoryManager {
     /**
      * Marks a mail as read
      */
-    public static void markAsRead(String folder, String mailId) {
+    public static synchronized void markAsRead(String folder, String mailId) {
+        if (folder == null || mailId == null) {
+            return;
+        }
         List<MailRecord> mails = folderHistory.get(folder);
         if (mails != null) {
             for (int i = 0; i < mails.size(); i++) {
                 MailRecord record = mails.get(i);
-                if (record.getId().equals(mailId)) {
+                if (mailId.equals(record.getId())) {
                     mails.set(i, record.markAsRead());
                     saveHistory();
                     logger.info("Marked mail as read: " + mailId);
@@ -122,13 +135,16 @@ public class MailHistoryManager {
     /**
      * Moves a mail from one folder to another
      */
-    public static boolean moveMail(String fromFolder, String toFolder, String mailId) {
+    public static synchronized boolean moveMail(String fromFolder, String toFolder, String mailId) {
+        if (fromFolder == null || toFolder == null || mailId == null || fromFolder.equals(toFolder)) {
+            return false;
+        }
         List<MailRecord> sourceMails = folderHistory.get(fromFolder);
         if (sourceMails == null) return false;
         
         MailRecord recordToMove = null;
         for (MailRecord record : sourceMails) {
-            if (record.getId().equals(mailId)) {
+            if (mailId.equals(record.getId())) {
                 recordToMove = record;
                 break;
             }
@@ -136,7 +152,7 @@ public class MailHistoryManager {
         
         if (recordToMove != null) {
             // Remove from source folder
-            sourceMails.removeIf(record -> record.getId().equals(mailId));
+            sourceMails.removeIf(record -> mailId.equals(record.getId()));
             
             // Add to destination folder with updated folder name
             MailRecord movedRecord = new MailRecord(
@@ -164,10 +180,13 @@ public class MailHistoryManager {
     /**
      * Deletes a mail from a folder
      */
-    public static boolean deleteMail(String folder, String mailId) {
+    public static synchronized boolean deleteMail(String folder, String mailId) {
+        if (folder == null || mailId == null) {
+            return false;
+        }
         List<MailRecord> mails = folderHistory.get(folder);
         if (mails != null) {
-            boolean removed = mails.removeIf(record -> record.getId().equals(mailId));
+            boolean removed = mails.removeIf(record -> mailId.equals(record.getId()));
             if (removed) {
                 saveHistory();
                 logger.info("Deleted mail from " + folder + ": " + mailId);
@@ -199,7 +218,7 @@ public class MailHistoryManager {
     /**
      * Loads mail history from file
      */
-    private static void loadHistory() {
+    private static synchronized void loadHistory() {
         try {
             Path filePath = Paths.get(HISTORY_FILE);
             if (!Files.exists(filePath)) {
@@ -208,9 +227,14 @@ public class MailHistoryManager {
             }
             
             try (ObjectInputStream ois = new ObjectInputStream(Files.newInputStream(filePath))) {
+                ois.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
+                    "java.util.HashMap;java.util.ArrayList;java.util.Date;util.MailHistoryManager$MailRecord;!*"
+                ));
                 @SuppressWarnings("unchecked")
                 Map<String, List<MailRecord>> loadedHistory = (Map<String, List<MailRecord>>) ois.readObject();
-                folderHistory.putAll(loadedHistory);
+                if (loadedHistory != null) {
+                    folderHistory.putAll(loadedHistory);
+                }
                 logger.info("Loaded mail history for " + folderHistory.size() + " folders");
             }
             
@@ -222,9 +246,13 @@ public class MailHistoryManager {
     /**
      * Saves mail history to file
      */
-    private static void saveHistory() {
+    private static synchronized void saveHistory() {
         try {
             Path filePath = Paths.get(HISTORY_FILE);
+            Path parent = filePath.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
             try (ObjectOutputStream oos = new ObjectOutputStream(Files.newOutputStream(filePath))) {
                 oos.writeObject(folderHistory);
                 logger.info("Mail history saved to file");
@@ -237,7 +265,7 @@ public class MailHistoryManager {
     /**
      * Clears all history (for testing purposes)
      */
-    public static void clearAllHistory() {
+    public static synchronized void clearAllHistory() {
         folderHistory.clear();
         saveHistory();
         logger.info("All mail history cleared");
@@ -246,7 +274,7 @@ public class MailHistoryManager {
     /**
      * Gets folder statistics
      */
-    public static Map<String, Integer> getFolderStats() {
+    public static synchronized Map<String, Integer> getFolderStats() {
         Map<String, Integer> stats = new HashMap<>();
         for (Map.Entry<String, List<MailRecord>> entry : folderHistory.entrySet()) {
             stats.put(entry.getKey(), entry.getValue().size());

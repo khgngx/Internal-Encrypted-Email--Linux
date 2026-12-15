@@ -1,6 +1,7 @@
 package util;
 
 import java.awt.Color;
+import java.io.ObjectInputFilter;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.nio.file.Files;
@@ -70,7 +71,10 @@ public class UICustomizationManager {
     /**
      * Updates the UI configuration
      */
-    public static void updateConfig(UIConfig config) {
+    public static synchronized void updateConfig(UIConfig config) {
+        if (config == null) {
+            return;
+        }
         currentConfig = config;
         saveConfig();
         logger.info("UI configuration updated");
@@ -79,7 +83,10 @@ public class UICustomizationManager {
     /**
      * Sets button text color for a specific button type
      */
-    public static void setButtonColor(String buttonType, Color color) {
+    public static synchronized void setButtonColor(String buttonType, Color color) {
+        if (buttonType == null || color == null) {
+            return;
+        }
         switch (buttonType.toLowerCase()) {
             case "primary":
                 currentConfig.setPrimaryButtonColor(color);
@@ -112,7 +119,10 @@ public class UICustomizationManager {
     /**
      * Gets button color for a specific button type
      */
-    public static Color getButtonColor(String buttonType) {
+    public static synchronized Color getButtonColor(String buttonType) {
+        if (buttonType == null) {
+            return Color.BLACK;
+        }
         switch (buttonType.toLowerCase()) {
             case "primary":
                 return currentConfig.getPrimaryButtonColor();
@@ -188,7 +198,7 @@ public class UICustomizationManager {
     /**
      * Loads configuration from file
      */
-    private static void loadConfig() {
+    private static synchronized void loadConfig() {
         try {
             Path filePath = Paths.get(UI_CONFIG_FILE);
             if (!Files.exists(filePath)) {
@@ -197,7 +207,13 @@ public class UICustomizationManager {
             }
             
             try (ObjectInputStream ois = new ObjectInputStream(Files.newInputStream(filePath))) {
-                currentConfig = (UIConfig) ois.readObject();
+                ois.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
+                    "util.UICustomizationManager$UIConfig;java.awt.Color;java.awt.color.*;!*"
+                ));
+                UIConfig loaded = (UIConfig) ois.readObject();
+                if (loaded != null) {
+                    currentConfig = loaded;
+                }
                 logger.info("UI configuration loaded from file");
             }
             
@@ -210,9 +226,13 @@ public class UICustomizationManager {
     /**
      * Saves configuration to file
      */
-    private static void saveConfig() {
+    private static synchronized void saveConfig() {
         try {
             Path filePath = Paths.get(UI_CONFIG_FILE);
+            Path parent = filePath.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
             try (ObjectOutputStream oos = new ObjectOutputStream(Files.newOutputStream(filePath))) {
                 oos.writeObject(currentConfig);
                 logger.info("UI configuration saved to file");
@@ -227,8 +247,9 @@ public class UICustomizationManager {
      */
     public static Map<String, Color> getThemeColors(String theme) {
         Map<String, Color> colors = new HashMap<>();
+        String normalizedTheme = theme != null ? theme.toLowerCase() : "light";
         
-        switch (theme.toLowerCase()) {
+        switch (normalizedTheme) {
             case "dark":
                 colors.put("background", new Color(33, 37, 41));
                 colors.put("foreground", Color.WHITE);

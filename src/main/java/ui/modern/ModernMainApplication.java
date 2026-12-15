@@ -22,6 +22,7 @@ import core.ServiceRegistry;
 import core.model.Email;
 import core.service.MailHistoryService;
 import core.service.MailService;
+import core.service.SecureMailService;
 import ui.modern.components.ModernEmailList;
 import ui.modern.components.ModernEmailViewer;
 import ui.modern.components.ModernSidebar;
@@ -38,6 +39,7 @@ public class ModernMainApplication extends JFrame {
     
     private ServiceRegistry serviceRegistry;
     private MailService mailService;
+    private SecureMailService secureMailService;
     private MailHistoryService mailHistoryService;
     private ThemeManager themeManager;
     private String currentUser;
@@ -61,10 +63,11 @@ public class ModernMainApplication extends JFrame {
         this.mailService = serviceRegistry.getMailService();
         this.themeManager = ThemeManager.getInstance();
         
-        // Initialize mail history service if available
+        // Initialize mail history and secure mail services if available
         try {
             if (!serviceRegistry.getConfig().isDemoMode()) {
                 this.mailHistoryService = serviceRegistry.getMailHistoryService();
+                this.secureMailService = serviceRegistry.getSecureMailService();
                 // Find account ID
                 var account = serviceRegistry.getAccountRepository().findByEmail(userEmail);
                 if (account.isPresent()) {
@@ -84,6 +87,12 @@ public class ModernMainApplication extends JFrame {
         
         setTitle("Secure Mail Client - " + userEmail);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                serviceRegistry.shutdown();
+            }
+        });
         setSize(1400, 900);
         setLocationRelativeTo(null);
         setMinimumSize(new Dimension(1200, 700));
@@ -424,7 +433,7 @@ public class ModernMainApplication extends JFrame {
      */
     public boolean testMailConnection() {
         if (mailService != null) {
-            return mailService.testConnection(currentUser, "");
+            return mailService.testConnection(currentUser, currentPassword != null ? currentPassword : "");
         }
         return false;
     }
@@ -432,7 +441,7 @@ public class ModernMainApplication extends JFrame {
     private void syncInbox() {
         if (mailService == null || mailHistoryService == null || currentAccountId == null) return;
         
-        new Thread(() -> {
+        Thread syncThread = new Thread(() -> {
             try {
                 // Load existing inbox emails to avoid duplicates
                 java.util.Set<String> existingIds = new java.util.HashSet<>();
@@ -460,17 +469,19 @@ public class ModernMainApplication extends JFrame {
                 List<Message> messages = mailService.fetchInbox(currentUser, userPassword);
                 for (Message msg : messages) {
                     try {
+                        String fromAddr = (msg.getFrom() != null && msg.getFrom().length > 0 && msg.getFrom()[0] != null)
+                                ? msg.getFrom()[0].toString()
+                                : "Unknown";
+                        String subject = msg.getSubject() != null ? msg.getSubject() : "(No Subject)";
+                        java.util.Date sentDate = msg.getSentDate();
+
                         String[] messageIdHeaders = msg.getHeader("Message-ID");
                         String messageId;
                         if (messageIdHeaders != null && messageIdHeaders.length > 0 && messageIdHeaders[0] != null) {
                             messageId = messageIdHeaders[0];
                         } else {
-                            // Fallback ID ổn định dựa trên from + subject + sentDate
-                            String from = msg.getFrom() != null && msg.getFrom().length > 0 ? msg.getFrom()[0].toString() : "";
-                            String subject = msg.getSubject() != null ? msg.getSubject() : "";
-                            java.util.Date sent = msg.getSentDate();
-                            long sentTime = sent != null ? sent.getTime() : 0L;
-                            messageId = from + "|" + subject + "|" + sentTime;
+                            long sentTime = sentDate != null ? sentDate.getTime() : 0L;
+                            messageId = fromAddr + "|" + subject + "|" + sentTime;
                         }
                         
                         // Skip if already exists
@@ -478,25 +489,50 @@ public class ModernMainApplication extends JFrame {
                             continue;
                         }
                         
+                        Object contentObj = msg.getContent();
+                        String rawBody = contentObj != null ? contentObj.toString() : "";
+                        String displayBody = rawBody;
+                        boolean encrypted = false;
+                        boolean signed = false;
+                        boolean signatureOk = false;
+
+                        if (secureMailService != null && !rawBody.isEmpty()) {
+                            SecureMailService.ProcessedMessage processed =
+                                    secureMailService.processReceivedMessage(rawBody, currentUser);
+                            encrypted = processed.isEncrypted();
+                            signed = processed.isSigned();
+                            signatureOk = processed.isSignatureVerified();
+                            displayBody = processed.getDisplayContent();
+                        }
+
                         Email email = new Email(currentAccountId, "inbox", 
-                                            msg.getFrom()[0].toString(), 
+                                            fromAddr, 
                                             currentUser,
-                                            msg.getSubject(),
-                                            msg.getContent().toString());
+                                            subject,
+                                            displayBody);
+                        email.setRawMessage(rawBody);
+                        email.setEncrypted(encrypted);
+                        email.setSigned(signed);
+                        email.setSignatureOk(signatureOk);
                         email.setServerMessageId(messageId);
-                        email.setCreatedAt(msg.getSentDate().toInstant()
-                                         .atZone(ZoneId.systemDefault())
-                                         .toLocalDateTime());
+                        email.setCreatedAt(sentDate != null
+                                ? sentDate.toInstant().atZone(ZoneId.systemDefault()).toLocalDateTime()
+                                : java.time.LocalDateTime.now());
                         mailHistoryService.saveEmail(email);
                         existingIds.add(messageId);
                     } catch (Exception e) {
                         logger.warning("Error processing message: " + e.getMessage());
                     }
                 }
-                SwingUtilities.invokeLater(() -> loadEmails("inbox"));
+                SwingUtilities.invokeLater(() -> {
+                    loadFolders();
+                    loadEmails("inbox");
+                });
             } catch (Exception e) {
                 logger.severe("Failed to sync inbox: " + e.getMessage());
             }
-        }).start();
+        }, "inbox-sync-worker");
+        syncThread.setDaemon(true);
+        syncThread.start();
     }
 }

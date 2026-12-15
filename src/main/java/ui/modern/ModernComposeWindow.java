@@ -20,6 +20,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 
 import core.ServiceRegistry;
 import core.service.MailHistoryService;
@@ -251,39 +252,31 @@ public class ModernComposeWindow extends JDialog {
         sendButton.setText("Sending...");
         showStatus("Sending email...", ThemeManager.Colors.getAccentColor());
         
-        SwingUtilities.invokeLater(() -> {
+        Thread sendThread = new Thread(() -> {
             try {
-                boolean success = false;
-                
-                // Lấy plainPassword từ database để authenticate với hMailServer
+                // Only query AccountRepository when not in demo mode
                 String userPassword = "";
-                var accountOpt = serviceRegistry.getAccountRepository().findByEmail(currentUser);
-                if (accountOpt.isPresent()) {
-                    userPassword = accountOpt.get().getPlainPassword();
-                    if (userPassword == null) {
-                        userPassword = ""; // Fallback nếu không có plainPassword
+                if (!serviceRegistry.getConfig().isDemoMode()) {
+                    var accountOpt = serviceRegistry.getAccountRepository().findByEmail(currentUser);
+                    if (accountOpt.isPresent() && accountOpt.get().getPlainPassword() != null) {
+                        userPassword = accountOpt.get().getPlainPassword();
                     }
                 }
                 
-                if ((encrypt || sign) && secureMailService != null) {
-                    // Send secure email
+                String statusMsg;
+                if (encrypt || sign) {
+                    if (secureMailService == null) {
+                        throw new IllegalStateException("Secure mail service is not available in the current mode");
+                    }
                     secureMailService.sendSecureMail(currentUser, userPassword, to, subject, body, encrypt, sign);
-                    success = true;
-                    
-                    String securityInfo = "";
-                    if (encrypt) securityInfo += "encrypted ";
-                    if (sign) securityInfo += "signed ";
-                    showStatus("Secure email sent successfully! (" + securityInfo.trim() + ")", 
-                             ThemeManager.Colors.getSuccessColor());
+                    String securityInfo = (encrypt ? "encrypted " : "") + (sign ? "signed " : "");
+                    statusMsg = "Secure email sent successfully! (" + securityInfo.trim() + ")";
                 } else {
-                    // Send regular email
                     mailService.sendMail(currentUser, userPassword, to, subject, body);
-                    success = true;
-                    showStatus("Email sent successfully!", ThemeManager.Colors.getSuccessColor());
+                    statusMsg = "Email sent successfully!";
                 }
                 
-                if (success && mailHistoryService != null) {
-                    // Save to sent folder
+                if (mailHistoryService != null && !serviceRegistry.getConfig().isDemoMode()) {
                     try {
                         var account = serviceRegistry.getAccountRepository().findByEmail(currentUser);
                         if (account.isPresent()) {
@@ -295,27 +288,32 @@ public class ModernComposeWindow extends JDialog {
                     }
                 }
                 
-                // Close window after successful send
+                final String finalStatus = statusMsg;
                 SwingUtilities.invokeLater(() -> {
-                    try {
-                        Thread.sleep(1500); // Show success message briefly
+                    showStatus(finalStatus, ThemeManager.Colors.getSuccessColor());
+                    sendButton.setEnabled(true);
+                    sendButton.setText("Send");
+                    Timer closeTimer = new Timer(1500, evt -> {
                         dispose();
                         if (parentApp instanceof ModernMainApplication) {
                             ((ModernMainApplication) parentApp).refreshEmails();
                         }
-                    } catch (InterruptedException ex) {
-                        Thread.currentThread().interrupt();
-                    }
+                    });
+                    closeTimer.setRepeats(false);
+                    closeTimer.start();
                 });
                 
             } catch (Exception ex) {
                 logger.severe("Failed to send email: " + ex.getMessage());
-                showStatus("Failed to send email: " + ex.getMessage(), ThemeManager.Colors.getDangerColor());
-            } finally {
-                sendButton.setEnabled(true);
-                sendButton.setText("Send");
+                SwingUtilities.invokeLater(() -> {
+                    showStatus("Failed to send email: " + ex.getMessage(), ThemeManager.Colors.getDangerColor());
+                    sendButton.setEnabled(true);
+                    sendButton.setText("Send");
+                });
             }
-        });
+        }, "mail-send-worker");
+        sendThread.setDaemon(true);
+        sendThread.start();
     }
     
     private void saveDraft() {
@@ -332,28 +330,42 @@ public class ModernComposeWindow extends JDialog {
         draftButton.setText("Saving...");
         showStatus("Saving draft...", ThemeManager.Colors.getAccentColor());
         
-        SwingUtilities.invokeLater(() -> {
+        Thread draftThread = new Thread(() -> {
             try {
-                if (mailHistoryService != null) {
+                String msg;
+                Color color;
+                if (mailHistoryService != null && !serviceRegistry.getConfig().isDemoMode()) {
                     var account = serviceRegistry.getAccountRepository().findByEmail(currentUser);
                     if (account.isPresent()) {
                         mailHistoryService.createDraftEmail(account.get().getId(), currentUser, to, subject, body);
-                        showStatus("Draft saved successfully!", ThemeManager.Colors.getSuccessColor());
+                        msg = "Draft saved successfully!";
+                        color = ThemeManager.Colors.getSuccessColor();
                     } else {
-                        showStatus("Failed to save draft - account not found", ThemeManager.Colors.getDangerColor());
+                        msg = "Failed to save draft - account not found";
+                        color = ThemeManager.Colors.getDangerColor();
                     }
                 } else {
-                    // Demo mode - just show success
-                    showStatus("Draft saved! (demo mode)", ThemeManager.Colors.getSuccessColor());
+                    msg = "Draft saved! (demo mode)";
+                    color = ThemeManager.Colors.getSuccessColor();
                 }
+                final String finalMsg = msg;
+                final Color finalColor = color;
+                SwingUtilities.invokeLater(() -> {
+                    showStatus(finalMsg, finalColor);
+                    draftButton.setEnabled(true);
+                    draftButton.setText("Save Draft");
+                });
             } catch (Exception ex) {
                 logger.severe("Failed to save draft: " + ex.getMessage());
-                showStatus("Failed to save draft: " + ex.getMessage(), ThemeManager.Colors.getDangerColor());
-            } finally {
-                draftButton.setEnabled(true);
-                draftButton.setText("Save Draft");
+                SwingUtilities.invokeLater(() -> {
+                    showStatus("Failed to save draft: " + ex.getMessage(), ThemeManager.Colors.getDangerColor());
+                    draftButton.setEnabled(true);
+                    draftButton.setText("Save Draft");
+                });
             }
-        });
+        }, "draft-save-worker");
+        draftThread.setDaemon(true);
+        draftThread.start();
     }
     
     private void applyTheme() {

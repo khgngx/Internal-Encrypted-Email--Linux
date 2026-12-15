@@ -314,30 +314,39 @@ public class ModernLoginPanel extends JPanel {
         loginButton.setEnabled(false);
         loginButton.setText("Signing in...");
         
-        SwingUtilities.invokeLater(() -> {
+        Thread loginThread = new Thread(() -> {
             try {
                 if (authService != null) {
-                    // Real authentication
                     var account = authService.login(email, password);
-                    if (account.isPresent()) {
-                        showStatus("Login successful!", ThemeManager.Colors.getSuccessColor());
-                        callback.onLoginSuccess(email, password);
-                    } else {
-                        showStatus("Invalid email or password", ThemeManager.Colors.getDangerColor());
-                    }
+                    SwingUtilities.invokeLater(() -> {
+                        if (account.isPresent()) {
+                            showStatus("Login successful!", ThemeManager.Colors.getSuccessColor());
+                            callback.onLoginSuccess(email, password);
+                        } else {
+                            showStatus("Invalid email or password", ThemeManager.Colors.getDangerColor());
+                        }
+                        loginButton.setEnabled(true);
+                        loginButton.setText("Sign In");
+                    });
                 } else {
-                    // Demo mode - accept any credentials
-                    showStatus("Demo login successful!", ThemeManager.Colors.getSuccessColor());
-                    callback.onLoginSuccess(email, password);
+                    SwingUtilities.invokeLater(() -> {
+                        showStatus("Demo login successful!", ThemeManager.Colors.getSuccessColor());
+                        callback.onLoginSuccess(email, password);
+                        loginButton.setEnabled(true);
+                        loginButton.setText("Sign In");
+                    });
                 }
             } catch (Exception ex) {
-                showStatus("Login failed: " + ex.getMessage(), ThemeManager.Colors.getDangerColor());
-                callback.onLoginError(ex.getMessage());
-            } finally {
-                loginButton.setEnabled(true);
-                loginButton.setText("Sign In");
+                SwingUtilities.invokeLater(() -> {
+                    showStatus("Login failed: " + ex.getMessage(), ThemeManager.Colors.getDangerColor());
+                    callback.onLoginError(ex.getMessage());
+                    loginButton.setEnabled(true);
+                    loginButton.setText("Sign In");
+                });
             }
-        });
+        }, "login-worker");
+        loginThread.setDaemon(true);
+        loginThread.start();
     }
     
     private void handleRegister() {
@@ -368,35 +377,43 @@ public class ModernLoginPanel extends JPanel {
         registerButton.setEnabled(false);
         registerButton.setText("Creating account...");
         
-        SwingUtilities.invokeLater(() -> {
+        Thread registerThread = new Thread(() -> {
             try {
                 if (authService != null) {
-                    // Real registration - use default SMTP/IMAP settings
                     AppConfig config = AppConfig.getInstance();
                     var account = authService.register(
                         email, password,
                         config.getSmtpHost(), config.getSmtpPort(),
                         config.getImapHost(), config.getImapPort()
                     );
-                    if (account != null) {
-                        showStatus("Account created successfully!", ThemeManager.Colors.getSuccessColor());
-                        // Switch to login mode
-                        toggleMode();
-                    } else {
-                        showStatus("Registration failed - email may already exist", ThemeManager.Colors.getDangerColor());
-                    }
+                    SwingUtilities.invokeLater(() -> {
+                        if (account != null) {
+                            showStatus("Account created successfully!", ThemeManager.Colors.getSuccessColor());
+                            toggleMode();
+                        } else {
+                            showStatus("Registration failed - email may already exist", ThemeManager.Colors.getDangerColor());
+                        }
+                        registerButton.setEnabled(true);
+                        registerButton.setText("Create Account");
+                    });
                 } else {
-                    // Demo mode
-                    showStatus("Demo registration successful!", ThemeManager.Colors.getSuccessColor());
-                    toggleMode();
+                    SwingUtilities.invokeLater(() -> {
+                        showStatus("Demo registration successful!", ThemeManager.Colors.getSuccessColor());
+                        toggleMode();
+                        registerButton.setEnabled(true);
+                        registerButton.setText("Create Account");
+                    });
                 }
             } catch (Exception ex) {
-                showStatus("Registration failed: " + ex.getMessage(), ThemeManager.Colors.getDangerColor());
-            } finally {
-                registerButton.setEnabled(true);
-                registerButton.setText("Create Account");
+                SwingUtilities.invokeLater(() -> {
+                    showStatus("Registration failed: " + ex.getMessage(), ThemeManager.Colors.getDangerColor());
+                    registerButton.setEnabled(true);
+                    registerButton.setText("Create Account");
+                });
             }
-        });
+        }, "register-worker");
+        registerThread.setDaemon(true);
+        registerThread.start();
     }
     
     private void toggleMode() {
@@ -435,7 +452,10 @@ public class ModernLoginPanel extends JPanel {
         applyTheme();
         
         // Notify parent to refresh
-        SwingUtilities.getWindowAncestor(this).repaint();
+        java.awt.Window window = SwingUtilities.getWindowAncestor(this);
+        if (window != null) {
+            window.repaint();
+        }
     }
     
     private void applyTheme() {
@@ -476,7 +496,7 @@ public class ModernLoginPanel extends JPanel {
         // Gradient background
         Color bg1 = ThemeManager.Colors.getBgColor();
         Color bg2 = themeManager.isDarkMode() ? 
-            new Color(bg1.getRed() + 10, bg1.getGreen() + 10, bg1.getBlue() + 10) :
+            new Color(Math.min(255, bg1.getRed() + 10), Math.min(255, bg1.getGreen() + 10), Math.min(255, bg1.getBlue() + 10)) :
             new Color(Math.max(0, bg1.getRed() - 10), Math.max(0, bg1.getGreen() - 10), Math.max(0, bg1.getBlue() - 10));
             
         java.awt.GradientPaint gradient = new java.awt.GradientPaint(

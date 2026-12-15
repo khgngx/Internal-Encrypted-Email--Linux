@@ -27,7 +27,7 @@ import mail.MailClient;
  */
 public class ServiceRegistry {
     private static final Logger logger = Logger.getLogger(ServiceRegistry.class.getName());
-    private static ServiceRegistry instance;
+    private static volatile ServiceRegistry instance;
     private final AppConfig config;
     private MailService mailService;
     private AuthService authService;
@@ -39,18 +39,22 @@ public class ServiceRegistry {
     private MailHistoryService mailHistoryService;
     
     private ServiceRegistry() {
-        System.out.println("   - REGISTRY: Initializing ServiceRegistry...");
         this.config = AppConfig.getInstance();
-        System.out.println("   - REGISTRY: Config obtained, initializing services...");
         initializeServices();
-        System.out.println("   - REGISTRY: ServiceRegistry initialized successfully");
     }
     
     public static ServiceRegistry getInstance() {
-        if (instance == null) {
-            instance = new ServiceRegistry();
+        ServiceRegistry result = instance;
+        if (result == null) {
+            synchronized (ServiceRegistry.class) {
+                result = instance;
+                if (result == null) {
+                    result = new ServiceRegistry();
+                    instance = result;
+                }
+            }
         }
-        return instance;
+        return result;
     }
     
     private void initializeServices() {
@@ -74,22 +78,14 @@ public class ServiceRegistry {
                 this.cryptoService = new DefaultCryptoService();
                 this.keyService = new DefaultKeyService();
                 
-                // Initialize mail service first for non-demo mode
+                // Initialize mail service and wire into SecureMailService
                 this.mailService = new SmtpImapMailService();
                 this.secureMailService = new DefaultSecureMailService(mailService, cryptoService, keyService);
                 
                 logger.info("Database and crypto services initialized successfully");
             } else {
                 logger.info("Running in demo mode - database services disabled");
-            }
-            
-            // Initialize MailService based on app mode
-            if (config.isDemoMode()) {
-                // For demo mode, we'll create a wrapper around the existing MailClient
                 this.mailService = new DemoMailServiceAdapter();
-            } else {
-                // For real modes (GUI_REMOTE, CLI_LOCAL), use SMTP/IMAP
-                this.mailService = new SmtpImapMailService();
             }
             
         } catch (Exception e) {

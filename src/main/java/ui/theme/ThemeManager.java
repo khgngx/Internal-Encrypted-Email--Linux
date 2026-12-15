@@ -131,10 +131,17 @@ public class ThemeManager {
     }
     
     public static ThemeManager getInstance() {
-        if (instance == null) {
-            instance = new ThemeManager();
+        ThemeManager result = instance;
+        if (result == null) {
+            synchronized (ThemeManager.class) {
+                result = instance;
+                if (result == null) {
+                    result = new ThemeManager();
+                    instance = result;
+                }
+            }
         }
-        return instance;
+        return result;
     }
     
     public void toggleTheme() {

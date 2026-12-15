@@ -10,7 +10,7 @@ import java.util.logging.Logger;
  */
 public class AppConfig {
     private static final Logger logger = Logger.getLogger(AppConfig.class.getName());
-    private static AppConfig instance;
+    private static volatile AppConfig instance;
     private Properties properties;
     
     public enum AppMode {
@@ -20,49 +20,40 @@ public class AppConfig {
     }
     
     private AppConfig() {
-        System.out.println("   - CONFIG: Initializing AppConfig...");
         loadConfig();
-        System.out.println("   - CONFIG: AppConfig initialized successfully");
     }
     
     public static AppConfig getInstance() {
-        System.out.println("   - CONFIG: Getting AppConfig instance...");
-        if (instance == null) {
-            System.out.println("   - CONFIG: Creating new AppConfig instance...");
-            instance = new AppConfig();
-        } else {
-            System.out.println("   - CONFIG: Using existing AppConfig instance");
+        AppConfig result = instance;
+        if (result == null) {
+            synchronized (AppConfig.class) {
+                result = instance;
+                if (result == null) {
+                    result = new AppConfig();
+                    instance = result;
+                }
+            }
         }
-        return instance;
+        return result;
     }
     
     private void loadConfig() {
-        System.out.println("     - CONFIG: Creating Properties object...");
         properties = new Properties();
         
         // Try to load from application.properties
-        System.out.println("     - CONFIG: Loading application.properties...");
         try (InputStream is = getClass().getClassLoader().getResourceAsStream("application.properties")) {
             if (is != null) {
-                System.out.println("     - CONFIG: Found application.properties, loading...");
                 properties.load(is);
-                System.out.println("     - CONFIG: Properties loaded successfully");
-                System.out.println("     - CONFIG: App mode from file: " + properties.getProperty("app.mode", "DEMO"));
-                logger.info("Loaded configuration from application.properties");
+                logger.info("Loaded configuration from application.properties (mode=" + properties.getProperty("app.mode", "DEMO") + ")");
             } else {
-                System.err.println("     - CONFIG: No application.properties found, using defaults");
                 logger.info("No application.properties found, using defaults");
             }
         } catch (IOException e) {
-            System.err.println("     - CONFIG: Failed to load application.properties: " + e.getMessage());
-            e.printStackTrace();
             logger.warning("Failed to load application.properties: " + e.getMessage());
         }
         
         // Override with system properties if available
-        System.out.println("     - CONFIG: Applying system property overrides...");
         properties.putAll(System.getProperties());
-        System.out.println("     - CONFIG: Final app mode: " + properties.getProperty("app.mode", "DEMO"));
     }
     
     public AppMode getAppMode() {
@@ -105,12 +96,12 @@ public class AppConfig {
         AppMode mode = getAppMode();
         switch (mode) {
             case GUI_REMOTE:
-                return Integer.parseInt(properties.getProperty("mail.smtp.port.remote", "587"));
+                return getIntProperty("mail.smtp.port.remote", 587);
             case CLI_LOCAL:
-                return Integer.parseInt(properties.getProperty("mail.smtp.port.local", "25"));
+                return getIntProperty("mail.smtp.port.local", 25);
             case DEMO:
             default:
-                return Integer.parseInt(properties.getProperty("mail.smtp.port.demo", "3025"));
+                return getIntProperty("mail.smtp.port.demo", 3025);
         }
     }
     
@@ -131,12 +122,30 @@ public class AppConfig {
         AppMode mode = getAppMode();
         switch (mode) {
             case GUI_REMOTE:
-                return Integer.parseInt(properties.getProperty("mail.imap.port.remote", "993"));
+                return getIntProperty("mail.imap.port.remote", 993);
             case CLI_LOCAL:
-                return Integer.parseInt(properties.getProperty("mail.imap.port.local", "143"));
+                return getIntProperty("mail.imap.port.local", 143);
             case DEMO:
             default:
-                return Integer.parseInt(properties.getProperty("mail.imap.port.demo", "3143"));
+                return getIntProperty("mail.imap.port.demo", 3143);
+        }
+    }
+
+    private int getIntProperty(String key, int defaultValue) {
+        String raw = properties.getProperty(key);
+        if (raw == null || raw.trim().isEmpty()) {
+            return defaultValue;
+        }
+        try {
+            int parsed = Integer.parseInt(raw.trim());
+            if (parsed <= 0 || parsed > 65535) {
+                logger.warning("Out-of-range port for " + key + ": " + raw + ", using default " + defaultValue);
+                return defaultValue;
+            }
+            return parsed;
+        } catch (NumberFormatException e) {
+            logger.warning("Invalid integer for " + key + ": " + raw + ", using default " + defaultValue);
+            return defaultValue;
         }
     }
     

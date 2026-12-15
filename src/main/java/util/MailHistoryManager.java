@@ -228,7 +228,7 @@ public class MailHistoryManager {
             
             try (ObjectInputStream ois = new ObjectInputStream(Files.newInputStream(filePath))) {
                 ois.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
-                    "java.util.HashMap;java.util.ArrayList;java.util.Date;util.MailHistoryManager$MailRecord;!*"
+                    "java.util.HashMap;java.util.Map$Entry;java.util.ArrayList;java.lang.Object;java.util.Date;util.MailHistoryManager$MailRecord;!*"
                 ));
                 @SuppressWarnings("unchecked")
                 Map<String, List<MailRecord>> loadedHistory = (Map<String, List<MailRecord>>) ois.readObject();

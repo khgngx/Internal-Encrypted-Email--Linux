@@ -67,7 +67,7 @@ public class DataMigrationUtil {
             
             try (ObjectInputStream ois = new ObjectInputStream(Files.newInputStream(accountsFile))) {
                 ois.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
-                    "java.util.HashMap;java.util.concurrent.ConcurrentHashMap;java.util.Date;util.AccountManager$AccountInfo;!*"
+                    "java.util.HashMap;java.util.Map$Entry;java.util.Date;util.AccountManager$AccountInfo;!*"
                 ));
                 @SuppressWarnings("unchecked")
                 Map<String, AccountManager.AccountInfo> oldAccounts = 
@@ -135,7 +135,7 @@ public class DataMigrationUtil {
             
             try (ObjectInputStream ois = new ObjectInputStream(Files.newInputStream(historyFile))) {
                 ois.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
-                    "java.util.HashMap;java.util.ArrayList;java.util.Date;util.MailHistoryManager$MailRecord;!*"
+                    "java.util.HashMap;java.util.Map$Entry;java.util.ArrayList;java.lang.Object;java.util.Date;util.MailHistoryManager$MailRecord;!*"
                 ));
                 @SuppressWarnings("unchecked")
                 Map<String, List<MailHistoryManager.MailRecord>> oldHistory = 

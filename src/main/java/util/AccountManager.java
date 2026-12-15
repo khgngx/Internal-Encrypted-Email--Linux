@@ -200,7 +200,7 @@ public class AccountManager {
                 
                 try (ObjectInputStream ois = new ObjectInputStream(Files.newInputStream(filePath))) {
                     ois.setObjectInputFilter(ObjectInputFilter.Config.createFilter(
-                        "java.util.HashMap;java.util.Date;util.AccountManager$AccountInfo;!*"
+                        "java.util.HashMap;java.util.Map$Entry;java.util.Date;util.AccountManager$AccountInfo;!*"
                     ));
                     @SuppressWarnings("unchecked")
                     Map<String, AccountInfo> loadedAccounts = (Map<String, AccountInfo>) ois.readObject();
